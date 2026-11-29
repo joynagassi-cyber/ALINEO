@@ -1,0 +1,97 @@
+# Free-tier topology: Render serves the API and static client, while Supabase
+# provides durable PostgreSQL records and private PDF storage. Render Free has
+# an ephemeral filesystem and no private-service/disk budget, so the browser and
+# computer workers are intentionally disabled here.
+services:
+  - type: web
+    name: alineo-api
+    runtime: node
+    plan: free
+    rootDir: apps/alineo
+    buildCommand: pnpm install --frozen-lockfile && pnpm build:server
+    startCommand: pnpm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.22.3
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "true"
+      - key: WORKSPACE_MODE
+        value: live
+      - key: AGENT_BACKEND
+        value: model
+      - key: MODEL
+        value: openai/gpt-5
+      # All durable state is in Supabase; /tmp is scratch space only.
+      - key: DATA_DIR
+        value: /tmp/alineo
+      - key: DATABASE_URL
+        sync: false
+      - key: FILE_STORAGE
+        value: supabase
+      - key: SUPABASE_STORAGE_BUCKET
+        value: alineo-files
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        fromService:
+          name: alineo-web
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: PUBLIC_WEB_URL
+        fromService:
+          name: alineo-web
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
+      # Generate once with: openssl rand -base64 32. Keep stable across deploys.
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: COMPOSIO_API_KEY
+        sync: false
+      - key: CPK_INTELLIGENCE_API_KEY
+        sync: false
+      - key: CPK_TELEMETRY_ID
+        sync: false
+      - key: TASK_WORKER_ENABLED
+        value: "true"
+      - key: TASK_POLL_INTERVAL_MS
+        value: "5000"
+      - key: COMPUTER_ENABLED
+        value: "false"
+
+  - type: web
+    name: alineo-web
+    runtime: static
+    rootDir: apps/alineo
+    buildCommand: >-
+      pnpm install --frozen-lockfile &&
+      pnpm --dir apps/mobile exec expo export --platform web --output-dir dist/web --clear
+    staticPublishPath: apps/mobile/dist/web
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: 22.22.3
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=1024
+      - key: EXPO_PUBLIC_API_URL
+        fromService:
+          name: alineo-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL

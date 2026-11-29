@@ -2,9 +2,9 @@
 
 **Version :** 0.1<br>
 **Date :** 2026-11-23<br>
-**Statut :** spécification de conception / traçabilité documentaire ; ce fichier ne décrit pas une application implémentée.<br>
+**Statut :** document de cadrage et de traçabilité UX/UI ; l’application Alineo Expo mobile/web est active sous `apps/alineo/apps/`, mais ce crosswalk ne prouve pas que chaque critère est implémenté ou vérifié au rendu.<br>
 **Sources produit :** [direction hub ALINEO](AGENT_HUB_DIRECTION.md), [réconciliation et état réel](ALINEO_IMPLEMENTATION.md), ainsi que les documents PAOS historiques utilisés pour leurs contraintes de sécurité et exigences reportées.<br>
-**Sources UX/UI :** *UX/UI Playbook — édition 2026* (182 pages) et *UX/UI Playbook — Kit bonus* (26 pages), fournis avec la demande.
+**Sources UX/UI :** *UX/UI Playbook — édition 2026* (171 pages) et *UX/UI Playbook — Kit bonus* (26 pages), fournis avec la demande.
 
 ## 1. Portée, sources et limites
 
@@ -17,7 +17,7 @@ Ce cahier répond aux questionnaires, gabarits de cadrage et critères de vérif
 
 ### 1.1 Identité et périmètre actuels
 
-L’utilisateur a confirmé qu’**ALINEO est l’unique produit de ce dépôt** et que le hub agentique connecté est sa direction principale. Il demande maintenant de remplacer la marque OpenFuse par Alineo dans l’application mobile/web sous `apps/openfuse/`. Ce chemin technique est conservé pour la provenance ; l’ancienne interface artisanale sous `apps/alineo/` reste rejetée et n’est pas réactivée. La direction visuelle la plus récente est un shell graphite avec sidebar compacte, contenu flottant bordé et logo ruban fluide ; les logos de service `thesvg` restent dédiés aux connecteurs. Le périmètre est décrit dans [`AGENT_HUB_DIRECTION.md`](AGENT_HUB_DIRECTION.md) et [`ALINEO_IMPLEMENTATION.md`](ALINEO_IMPLEMENTATION.md).
+L’utilisateur a confirmé qu’**ALINEO est l’unique produit de ce dépôt** et que le hub agentique connecté est sa direction principale. Il demande maintenant de remplacer la marque OpenFuse par Alineo dans l’application mobile/web sous `apps/alineo/`. Ce chemin technique est conservé pour la provenance ; l’ancienne interface artisanale sous `archive/legacy-alineo-vite/` reste rejetée et n’est pas réactivée. La direction visuelle la plus récente est un shell graphite avec sidebar compacte, contenu flottant bordé et logo ruban fluide ; les logos de service `thesvg` restent dédiés aux connecteurs. Le périmètre est décrit dans [`AGENT_HUB_DIRECTION.md`](AGENT_HUB_DIRECTION.md) et [`ALINEO_IMPLEMENTATION.md`](ALINEO_IMPLEMENTATION.md).
 
 > Les 22 fonctionnalités/lots PAOS ci-dessous restent un inventaire de la baseline historique, pas le backlog courant de l’application. Leur report ou leur conservation comme garde-fou est explicite dans le crosswalk produit. Les playbooks sont des méthodes de conception, de recherche et de qualité — pas un catalogue de fonctionnalités à implémenter.
 
@@ -202,9 +202,9 @@ Le kit bonus répète les mêmes douze questions : elles sont traitées une fois
 | 2 | Qui sont les utilisateurs principaux ? Décrire trois profils/contextes. | **À confirmer.** Aucun persona ou modèle d’accès solo/équipe n’est validé ; ne pas en fabriquer. |
 | 3 | Quelle est l’action la plus importante attendue ? | L’entrée principale reste le chat Alineo. En sample local, il s’appuie sur un agent fictif sans fournisseur/modèle ; aucune identité ou connexion live n’est configurée. |
 | 4 | Comment le succès est-il mesuré aujourd’hui ? Quels chiffres existent ? | Aucun chiffre de base, analytics ou seuil de succès n’est fourni. Aucune mesure ou cible n’est préremplie. |
-| 5 | Quelles sont les contraintes techniques (stack/CMS/app existante) ? | L’application Alineo utilise Expo/React Native, Hono et CopilotKit sous `apps/openfuse/`. Le mode sample local fonctionne sans modèle/provider ou clé Intelligence ; aucune identité live Alineo, compte OAuth ou connexion réelle n’est configurée. L’ancien shell React/Vite/A2UI est dans `apps/alineo/` et n’est pas la direction active. |
+| 5 | Quelles sont les contraintes techniques (stack/CMS/app existante) ? | L’application Alineo utilise Expo/React Native, Hono et CopilotKit sous `apps/alineo/`. Le mode sample local fonctionne sans modèle/provider ou clé Intelligence ; aucune identité live Alineo, compte OAuth ou connexion réelle n’est configurée. L’ancien shell React/Vite/A2UI est dans `archive/legacy-alineo-vite/` et n’est pas la direction active. |
 | 6 | Quelle est la date de mise en ligne ? Est-elle fixe ? | **Aucune date de mise en ligne ou date fixe fournie.** Le calendrier des lots de travail n’est pas à inventer. |
-| 7 | Existe-t-il une identité visuelle ? Où sont les fichiers ? | **Identité actuelle : Alineo.** Shell graphite, sidebar compacte, panneaux flottants bordés et logo ruban généré dans `apps/openfuse/apps/mobile/assets/alineo-flow-mark.png`, partagé entre accueil, navigation, icône et favicon. Les marques Gmail/Google Calendar viennent de `thesvg`. La MicOrb reste le symbole de l’assistant, distinct de l’identité produit. Voir aussi `src/ui.tsx`, `src/brand-icon.tsx` et le README assets. |
+| 7 | Existe-t-il une identité visuelle ? Où sont les fichiers ? | **Identité actuelle : Alineo.** Le shell propose des thèmes clair et sombre ainsi que des surfaces glass ; les palettes sont centralisées dans `apps/alineo/apps/mobile/src/design-tokens.ts`. Les symboles et lockups du logo résident dans `apps/alineo/apps/mobile/assets/brand/` (notamment `alineo-mark-1024.png`), et les marques de services viennent de `thesvg`. La MicOrb reste le symbole de l’assistant, distinct de l’identité produit. Voir aussi `src/ui.tsx`, `src/brand-icon.tsx` et le README assets. |
 | 8 | Les contenus sont-ils rédigés ? Qui les écrit ? | Des textes UX de travail existent dans le document ALINEO ; aucun contenu final de lancement ni responsable éditorial n’est validé. Aucun contenu personnel n’est fourni. |
 | 9 | Quels sont trois produits aimés, et pourquoi en termes d’usage ? | **Non fourni.** Les produits fictifs et exemples visuels du livre ne sont pas des références sélectionnées par le propriétaire. |
 | 10 | Quelles obligations légales, réglementaires ou d’accessibilité ? | Exigences produit internes : confidentialité/sécurité et objectif de qualité WCAG 2.2 AA dans la direction design. Juridiction de lancement, activité, obligations légales applicables et avis juridique **à confirmer** ; cette réponse n’est pas une conclusion juridique. |
@@ -310,7 +310,7 @@ Les items ci-dessous couvrent les questions hors questionnaires principaux qui o
 | p. 122 — comment envoyer le brief et traiter les réponses tardives ? | Processus de prestation design/agence, pas une fonction ALINEO. Aucun e-mail de relance, échéance 48 h ou appel automatique à implémenter. |
 | p. 129 — « Supprimer cette facture ? » | La facture est un exemple hors domaine. Le principe de confirmation renforcée des actions destructives est retenu si une suppression de tâche/objet est ajoutée ; aucune suppression externe au Lot 1. |
 | p. 143 — que voit la personne et que peut-elle faire ensuite ? | Chaque écran/état doit spécifier entrée, information utile, action disponible et sortie. Le parcours principal est décrit à la section 2.1 ; les autres écrans ont une structure dans `ALINEO_DESIGN.md`. |
-| p. 160 — « Le thème suit-il le bureau ? » | Le prototype reste en thème clair ; thème sombre et suivi du thème système ne sont pas décidés. Si un thème sombre est ajouté, il exigera un second jeu de tokens et des mesures de contraste distinctes. |
+| p. 160 — « Le thème suit-il le bureau ? » | L’application expose des thèmes clair et sombre ainsi qu’un mode glass ; le thème est choisi par l’utilisateur (aucun suivi automatique du système n’est revendiqué). Les palettes vivent dans `apps/alineo/apps/mobile/src/design-tokens.ts`. Les nouveaux tokens Focus restent volontairement sombres et dédiés pour l’immersion ; leurs contrastes sont mesurés dans `apps/mobile/test/design-tokens.test.ts`. Le rendu réel et toutes les combinaisons restent à valider sur navigateur/appareil. |
 
 ## 5. Handoff de l’écran Today selon les 8 sections du livre
 
@@ -334,7 +334,7 @@ Les règles de cette section sont des **gates de qualité**, pas des fonctions �
 ### 6.1 Règles transversales à appliquer à chaque écran
 
 - Un objectif compréhensible et une seule action primaire visible par écran/état ; chaque écran décrit son entrée, sa sortie et le chemin de retour.
-- Navigation stable avec état actif visible autrement que par graisse/couleur seule. Au plus cinq destinations dans une barre principale ; l’architecture de navigation ALINEO devra respecter ou justifier ce seuil. Le regroupement de destinations secondaires sous « Plus » est une option de design, pas une feature métier validée.
+- Navigation stable avec état actif visible autrement que par graisse/couleur seule. Au plus cinq destinations dans une barre principale ; la barre mobile Alineo montre Chat, Vision, Focus, Prière et Projets. Les autres sections restent accessibles par le tiroir hamburger ; aucun bouton « Plus » supplémentaire n’est placé dans la barre.
 - États de page : **vide, chargement, rempli, erreur, succès**, plus un cas limite représentatif. Le gabarit d’écran généré par IA du livre vérifie quatre états nommés (vide, chargement, erreur, succès) ; pour le produit, l’état rempli reste également obligatoire.
 - États de contrôle à décrire par composant. Pour le contrôle principal, le kit cite : **repos, focus clavier, erreur, chargement, succès, désactivé**. Ne pas confondre l’état du bouton et l’état global du formulaire.
 - Champs avec label visible et associé ; erreur près du champ, avec cause/règle et action de correction ; état invalide annoncé ; aucun placeholder comme seul label.
@@ -402,7 +402,7 @@ Le barème du kit (0–2 éléments manquants « prêt », 3–5 à corriger, pl
 
 Cette matrice répertorie les 77 identifiants, leur niveau et leur portée afin de ne rien convertir silencieusement en fonctionnalité. Les noms de plateformes sont ceux du livre : web, iOS, Android, Windows, macOS et Linux. Le statut ci-dessous décrit **l’applicabilité au périmètre prévu**, jamais une conformité déjà obtenue.
 
-Légende de portée : **L1 web** = critère à vérifier sur l’application web du Lot 1 ; **futur** = conditionnel au lot/client concerné ; **hors cible actuelle** = plateforme non incluse dans les Lots 1–5 actuels ; **conditionnel** = seulement si la fonction existe (p. ex. thème sombre, paiement, image). Toutes les preuves de conformité restent **à vérifier** au moment de l’implémentation/livraison.
+Légende de portée : **L1 web** = critère à vérifier sur l’application web du Lot 1 ; **futur** = conditionnel au lot/client concerné ; **hors cible actuelle** = plateforme non incluse dans les Lots 1–5 actuels ; **conditionnel** = seulement si la fonction existe (p. ex. paiement ou image). Le thème sombre existe déjà dans l’application Alineo active. Toutes les preuves de conformité au rendu restent **à vérifier** selon la portée indiquée.
 
 Ne pas confondre le **niveau de sévérité** de la règle (`BLOCKING`/`MAJOR`/`MINOR`/non applicable) avec le **statut de preuve**. Pour les rapports du projet, utiliser `VÉRIFIÉ` avec une preuve, `À VÉRIFIER`, `NON FAIT` ou `NON APPLICABLE`. Le livre emploie aussi « automatisé / à vérifier / non applicable » pour distinguer les types de contrôles ; une règle automatiquement lue dans un fichier ne prouve pas à elle seule la conformité de l’écran rendu.
 
@@ -411,14 +411,14 @@ Ne pas confondre le **niveau de sévérité** de la règle (`BLOCKING`/`MAJOR`/`
 | A01 | BLOCKING | Un seul H1, aucun saut de niveau | L1 web ; toutes plateformes si livrées |
 | A02 | BLOCKING | Régions de navigation nommées (`nav`, `main`, `header`) | L1 web |
 | A03 | MAJOR | État actif visible autrement que par la graisse | L1 web |
-| A04 | MAJOR | Cinq entrées au plus dans une barre principale | L1 web ; vérifier la navigation ALINEO à 6 espaces et regrouper si nécessaire |
+| A04 | MAJOR | Cinq entrées au plus dans une barre principale | Barre mobile ramenée à cinq destinations ; les autres sections restent accessibles par le tiroir hamburger. Vérifier à 320 px et au lecteur d’écran avant clôture. |
 | A05 | MAJOR | Retour arrière vers l’écran précédent, pas l’accueil | L1 web |
 | A06 | BLOCKING | Un objectif et une action primaire par écran | Tous les écrans |
 | B01 | BLOCKING | Texte courant ≥4,5:1 sur son fond réel | L1 web |
 | B02 | BLOCKING | Grand texte ≥3:1 | L1 web |
 | B03 | BLOCKING | Icônes utiles, bordures et focus ≥3:1 | L1 web |
 | B04 | BLOCKING | Pas d’information portée par la couleur seule | Tous les écrans |
-| B05 | MAJOR | Thème sombre = second jeu de tokens, pas filtre | Conditionnel ; thème sombre non livré dans la proposition actuelle |
+| B05 | MAJOR | Thème sombre = second jeu de tokens, pas filtre | Thèmes clair/sombre déjà exposés avec palettes dédiées ; vérifier le rendu réel et la lisibilité glass. Les tokens Focus dédiés restent volontairement sombres et ont des tests de contraste par-dessus la borne claire des photos. |
 | B06 | MAJOR | Information conservée en contraste élevé/niveaux de gris | L1 web ; vérifier si thème système est pris en charge |
 | C01 | BLOCKING | Rien d’utile sous 12 px à l’échelle par défaut | L1 web |
 | C02 | MAJOR | Texte à 200 % sans perte ni scroll horizontal du corps | L1 web |
@@ -520,8 +520,8 @@ Les questions ci-dessous empêchent de finaliser une partie du produit ou du pil
 | Problème actuel, premier résultat validé, métrique/baseline et seuil de pilote ? | **À confirmer.** | Mesures candidates descriptives seulement ; pas de promesse chiffrée. |
 | Date de lancement, budget et modèle de paiement ? | **Non fournis.** | Pas de planning, tarif ou checkout. |
 | Langue(s), zone(s) d’exploitation et obligations applicables ? | Français dans le prototype ; cible légale et locale **à confirmer**. | Définir `locale`/timezone sans déduire la langue à partir de la localisation. Revue juridique/accessibilité avant lancement. |
-| Identité visuelle, palette finale, thème et suivi du thème système ? | **Proposition seulement** : palette claire « Alignement calme » ; thème sombre non livré. | Mesurer les contrastes et valider le thème/branding avant le handoff final. |
-| Comment garder au plus cinq entrées principales avec six espaces produit ? | `ALINEO_DESIGN.md` propose six espaces visibles sur bureau et cinq destinations sur mobile. C’est un point à résoudre selon A04 ; proposition à tester : quatre destinations principales + « Plus » pour les domaines secondaires, sans retirer aucun espace. | Réviser la navigation dans le design et le prototype après validation ; pas de nouvelle fonction métier. |
+| Identité visuelle, palette finale, thème et suivi du thème système ? | **Identité Alineo et thèmes clair/sombre/glass implémentés** ; les tokens Focus sont volontairement sombres pour préserver l’immersion, indépendamment du thème de l’espace. Le suivi du thème système n’est pas revendiqué. | Contrastes des tokens testés ; poursuivre la validation du rendu/zoom sur navigateur et appareil avant clôture. |
+| Comment garder au plus cinq entrées principales avec six espaces produit ? | La barre mobile comporte cinq destinations visibles (Chat, Vision, Focus, Prière, Projets) ; le menu hamburger ouvre le tiroir qui conserve l’accès aux autres sections et connecteurs. | Le nombre est corrigé dans le code ; vérifier le rendu à 320 px, l’ordre clavier et l’usage lecteur d’écran avant de clôturer A04. |
 | Méthode Auth, framework web, runtime, hébergement, modèle IA, connecteur de streaming ? | Voir options et hypothèses dans `DECISIONS.md` ; non fixés. | Aucun fournisseur ou secret en production ; le flux manuel reste le socle. |
 | Vie personnelle : pratiques Life Core, fréquence, durée, horaires, jeûne, cible ou priorité ? | **Aucune valeur utilisateur fournie.** | Life Core vide ; pas de seed, prescription ou score. |
 | Journal/note privée, stockage et accès IA ? | Lot 1 : aucun journal narratif ; stockage et transmission au modèle exclus. Évolution ultérieure à décider. | Pas de texte privé dans le schéma, l’IA, les logs ou les métriques du MVP. |
@@ -533,7 +533,7 @@ Les questions ci-dessous empêchent de finaliser une partie du produit ou du pil
 
 - À la question de couverture du Kit bonus « Prêt à livrer ? » : **non comme application produit**. `prototype/alineo/` est un aperçu statique non connecté. Il contient une navigation de maquette, les vues calendrier locales Année/Mois/Semaine/Jour et un aperçu de capture en mémoire de page ; il ne constitue pas l’application PAOS/ALINEO.
 - Les vérifications déjà faites sur ce prototype sont limitées à des contrôles ponctuels (navigation et états locaux sous JSDOM, absence de stockage Web, syntaxe JS/CSS et réponses HTTP de l’aperçu). Elles ne prouvent ni Auth/RLS, ni planner serveur, ni persistance, ni agent/LLM, ni connecteur.
-- L’application Alineo Expo mobile/web active se trouve sous `apps/openfuse/apps/mobile/` ; elle est distincte de `prototype/alineo/` et ne prouve pas à elle seule la livraison de tous les lots PAOS. L’état UX/UI courant, les commandes de validation et les limites de preuve sont consignés dans [`UX_UI_AUDIT_STATUS.md`](UX_UI_AUDIT_STATUS.md) : typechecks, Biome ciblé, 38 tests mobiles et export web ont réussi ; un seul aperçu web en mode `sample` est exposé. Ces preuves ne constituent ni test navigateur réel, ni audit WCAG/Lighthouse complet, ni mesure de contraste de tous les écrans, ni test utilisateur/appareil ou validation E2E.
+- L’application Alineo Expo mobile/web active se trouve sous `apps/alineo/apps/mobile/` ; elle est distincte de `prototype/alineo/` et ne prouve pas à elle seule la livraison de tous les lots PAOS. L’état UX/UI courant, les commandes de validation et les limites de preuve sont consignés dans [`UX_UI_AUDIT_STATUS.md`](UX_UI_AUDIT_STATUS.md) : TypeScript serveur/mobile, Biome sur 20 fichiers puis contrôle final sur 6 fichiers API/Focus, 86 tests mobiles, `tests/api.test.ts` (19 tests) et export Web (24 assets, bundle JS 6,13 Mo) ont réussi lors du suivi du 23-11-2026. Le sélecteur Focus inclut les trois fonds déjà livrés et 18 visuels fournis par l’utilisateur; leurs droits restent à confirmer. L’aperçu web port 4184 correspond à un contrôle antérieur et n’a pas été relancé après les corrections. Ces preuves ne constituent ni test navigateur réel, ni audit WCAG/Lighthouse complet, ni validation de toutes les couleurs réelles, ni test utilisateur/appareil ou validation E2E.
 - Avant de marquer un contrôle comme **vérifié**, conserver une preuve reproductible : version/périmètre, fichier ou écran, commande/capture/mesure, résultat et date. Les contrôles impossibles à mesurer restent **à vérifier** ; les plateformes/fonctions absentes sont **non applicables au périmètre**, pas « conformes ».
 - Les preuves de sortie du Lot 1 restent celles de [`LOT_1.md`](LOT_1.md) et les 14 critères du MVP dans [`PERSONAL_AGENTIC_OS_SPEC.md`](PERSONAL_AGENTIC_OS_SPEC.md). Le présent crosswalk ne les remplace pas.
 

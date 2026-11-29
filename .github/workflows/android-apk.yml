@@ -1,0 +1,71 @@
+name: Alineo Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: Public Alineo API URL embedded in the APK
+        required: true
+        default: https://alineo-api.onrender.com
+        type: string
+  push:
+    paths:
+      - "apps/alineo/apps/mobile/**"
+      - "apps/alineo/packages/**"
+      - "apps/alineo/pnpm-lock.yaml"
+      - "apps/alineo/pnpm-workspace.yaml"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: "true"
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || 'https://alineo-api.onrender.com' }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.19.0
+          run_install: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.3
+          cache: pnpm
+          cache-dependency-path: apps/alineo/pnpm-lock.yaml
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install locked dependencies
+        working-directory: apps/alineo
+        run: pnpm install --frozen-lockfile
+      - name: Generate native Android project
+        working-directory: apps/alineo
+        run: pnpm --dir apps/mobile exec expo prebuild --platform android --clean --no-install --non-interactive
+      - name: Build installable debug-signed APK
+        working-directory: apps/alineo/apps/mobile/android
+        run: ./gradlew --no-daemon --stacktrace assembleDebug
+      - name: Stage APK artifact
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          cp apps/alineo/apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk \
+            "artifacts/Alineo-preview-${GITHUB_SHA::7}.apk"
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: alineo-android-apk
+          path: artifacts/*.apk
+          if-no-files-found: error
+          retention-days: 30

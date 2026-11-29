@@ -1,0 +1,5 @@
+Brand names and logos belong to their respective owners. Inclusion does not imply endorsement or affiliation. No trademark rights are granted.
+
+The MIT license covers the rights ZenMux can grant in this project. It does not
+override third-party rights in brand artwork. Users are responsible for following
+the applicable brand guidelines and obtaining any required permissions.
