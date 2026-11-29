@@ -22,3 +22,7 @@ coverage/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Private, copyrighted RAG corpus and source archive (never commit or redistribute)
+kb/
+google_drive/
