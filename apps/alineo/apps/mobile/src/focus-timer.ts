@@ -1,28 +1,6 @@
 export type FocusMode = "pomodoro" | "stopwatch";
 export type FocusPhase = "focus" | "short-break" | "long-break";
-export const FOCUS_BACKGROUND_IDS = [
-  "forest",
-  "ocean",
-  "mountain",
-  "joy-bubbles",
-  "feathered-birds",
-  "growing-seeds",
-  "butterfly-water",
-  "mountain-road",
-  "silver-leaves",
-  "seedling-book",
-  "clover-garden",
-  "curious-kittens",
-  "rainforest-road",
-  "night-bamboo",
-  "piano",
-  "violet-stones",
-  "dew-flower",
-  "bamboo-fountain",
-  "rainy-leaves",
-  "moonlit-forest",
-  "green-dew",
-] as const;
+export const FOCUS_BACKGROUND_IDS = ["canopy", "tide", "dusk"] as const;
 export type FocusBackgroundId = (typeof FOCUS_BACKGROUND_IDS)[number];
 
 export interface FocusSession {
@@ -81,7 +59,7 @@ export function createFocusTimerState(): FocusTimerState {
     stopwatchSessionStartedAt: null,
     laps: [],
     taskName: "",
-    backgroundId: "forest",
+    backgroundId: "canopy",
     history: [],
   };
 }
@@ -161,7 +139,7 @@ function normalizeSession(value: unknown): FocusSession | undefined {
     durationSeconds: Math.round(record.durationSeconds),
     backgroundId: backgroundIds.includes(record.backgroundId as FocusBackgroundId)
       ? (record.backgroundId as FocusBackgroundId)
-      : "forest",
+      : "canopy",
   };
 }
 

@@ -17,22 +17,23 @@ import {
   prepareFocusSession,
   recordStopwatchLap,
   resetFocusTimer,
+  setFocusBackground,
   setPomodoroPreset,
   startFocusTimer,
   switchFocusMode,
 } from "../src/focus-timer.ts";
 
-test("the default focus setup is a 25/5 Pomodoro with a bundled ambience", () => {
+test("the default focus setup uses the first of three responsive generated themes", () => {
   const state = createFocusTimerState();
   assert.equal(state.focusMinutes, 25);
   assert.equal(state.shortBreakMinutes, 5);
   assert.equal(state.phase, "focus");
   assert.equal(state.remainingMs, 25 * 60_000);
-  assert.equal(state.backgroundId, "forest");
+  assert.equal(state.backgroundId, "canopy");
 });
 
-test("all bundled Focus backgrounds remain valid in timer and session history", () => {
-  assert.equal(FOCUS_BACKGROUND_IDS.length, 21);
+test("all generated Focus themes remain valid in timer and session history", () => {
+  assert.equal(FOCUS_BACKGROUND_IDS.length, 3);
   assert.equal(new Set(FOCUS_BACKGROUND_IDS).size, FOCUS_BACKGROUND_IDS.length);
 
   for (const backgroundId of FOCUS_BACKGROUND_IDS) {
@@ -53,6 +54,40 @@ test("all bundled Focus backgrounds remain valid in timer and session history", 
     assert.equal(state.backgroundId, backgroundId);
     assert.equal(state.history[0]?.backgroundId, backgroundId);
   }
+});
+
+test("saved selections from the retired image themes migrate to the new default", () => {
+  const state = normalizeFocusTimerState({
+    ...createFocusTimerState(),
+    backgroundId: "joy-bubbles",
+    history: [
+      {
+        id: "legacy-session",
+        mode: "pomodoro",
+        label: "Lecture",
+        startedAt: "2026-11-23T10:00:00.000Z",
+        durationSeconds: 1_500,
+        backgroundId: "forest",
+      },
+    ],
+  });
+
+  assert.equal(state.backgroundId, "canopy");
+  assert.equal(state.history[0]?.backgroundId, "canopy");
+});
+
+test("selecting a generated theme updates the background without resetting the timer", () => {
+  const initial = {
+    ...createFocusTimerState(),
+    taskName: "Lecture",
+    remainingMs: 12 * 60_000,
+  };
+  const selected = setFocusBackground(initial, "tide");
+
+  assert.equal(selected.backgroundId, "tide");
+  assert.equal(selected.taskName, "Lecture");
+  assert.equal(selected.remainingMs, initial.remainingMs);
+  assert.equal(initial.backgroundId, "canopy");
 });
 
 test("Pomodoro countdown is based on a deadline and survives pause and resume", () => {
@@ -137,7 +172,7 @@ test("Vision prepares one-hour and two-hour Focus blocks without erasing history
         label: "Lecture",
         startedAt: "2026-11-22T10:00:00.000Z",
         durationSeconds: 2_700,
-        backgroundId: "forest" as const,
+        backgroundId: "canopy" as const,
       },
     ],
   };
@@ -212,7 +247,7 @@ test("stored focus state is bounded and malformed history entries are discarded"
   });
   assert.equal(state.phase, "focus");
   assert.equal(state.focusMinutes, 200);
-  assert.equal(state.backgroundId, "forest");
+  assert.equal(state.backgroundId, "canopy");
   assert.equal(state.isRunning, false);
   assert.equal(state.remainingMs, 0);
   assert.equal(state.history.length, 1);
@@ -236,7 +271,7 @@ test("timer formatting and today's session totals are stable", () => {
         label: "Lecture",
         startedAt: today,
         durationSeconds: 1_500,
-        backgroundId: "forest",
+        backgroundId: "canopy",
       },
       {
         id: "yesterday",
@@ -244,7 +279,7 @@ test("timer formatting and today's session totals are stable", () => {
         label: "Lecture",
         startedAt: yesterday,
         durationSeconds: 900,
-        backgroundId: "ocean",
+        backgroundId: "tide",
       },
     ],
     now,
