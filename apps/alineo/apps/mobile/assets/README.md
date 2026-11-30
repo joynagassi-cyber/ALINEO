@@ -26,4 +26,4 @@ The imported `thesvg@4.0.16` icon records do not all have the same license metad
 
 Other UI actions continue using Lucide, rather than repurposing brand marks as generic controls.
 
-`focus-forest.jpg`, `focus-ocean.jpg`, and `focus-mountain.jpg` are locally bundled, AI-generated calm backgrounds for the Focus timer. They are original app assets and load without a third-party image service, account, or network connection. Eighteen user-supplied background options are bundled under [`focus/`](focus/README.md); their source/licensing status is explicitly unverified there.
+The three locally bundled, AI-generated Focus backgrounds (`focus/focus-canopy.jpg`, `focus/focus-tide.jpg`, and `focus/focus-dusk.jpg`) are abstract 16:9 designs with a dark central safe area and color at the edges. They use `cover` in the Focus panel and full-screen timer, crop consistently on mobile and desktop, and work offline. The former 21 photo-based backgrounds have been removed; see [`focus/README.md`](focus/README.md) for the current set.

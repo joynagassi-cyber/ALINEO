@@ -100,7 +100,7 @@ test("glass surfaces remain readable after compositing over both shell palettes"
   }
 });
 
-test("Focus immersion tokens keep text readable over light photographs and widget surfaces", () => {
+test("Focus immersion tokens keep text readable over bright image crops and widget surfaces", () => {
   const modalSurface = compositeForegroundOverBackground(focusTokens.overlay, "#FFFFFF");
   const cardSurface = compositeForegroundOverBackground(focusTokens.cardOverlay, "#FFFFFF");
   for (const surface of [modalSurface, cardSurface]) {

@@ -47,78 +47,9 @@ import {
 import { Button, Card, Chip, colors, Empty, Field, SectionHeading, s } from "./ui";
 
 const backgrounds: Record<FocusBackgroundId, { label: string; image: number }> = {
-  forest: { label: "Forêt brumeuse", image: require("../assets/focus-forest.jpg") },
-  ocean: { label: "Océan calme", image: require("../assets/focus-ocean.jpg") },
-  mountain: { label: "Lac alpin", image: require("../assets/focus-mountain.jpg") },
-  "joy-bubbles": {
-    label: "Bulles joyeuses",
-    image: require("../assets/focus/focus-joy-bubbles.jpg"),
-  },
-  "feathered-birds": {
-    label: "Oiseaux doux",
-    image: require("../assets/focus/focus-feathered-birds.jpg"),
-  },
-  "growing-seeds": {
-    label: "Pousses d’avenir",
-    image: require("../assets/focus/focus-growing-seeds.jpg"),
-  },
-  "butterfly-water": {
-    label: "Papillon aquatique",
-    image: require("../assets/focus/focus-butterfly-water.jpg"),
-  },
-  "mountain-road": {
-    label: "Route des sommets",
-    image: require("../assets/focus/focus-mountain-road.jpg"),
-  },
-  "silver-leaves": {
-    label: "Feuilles argentées",
-    image: require("../assets/focus/focus-silver-leaves.jpg"),
-  },
-  "seedling-book": {
-    label: "Graine de savoir",
-    image: require("../assets/focus/focus-seedling-book.jpg"),
-  },
-  "clover-garden": {
-    label: "Trèfle fleuri",
-    image: require("../assets/focus/focus-clover-garden.jpg"),
-  },
-  "curious-kittens": {
-    label: "Chatons curieux",
-    image: require("../assets/focus/focus-curious-kittens.jpg"),
-  },
-  "rainforest-road": {
-    label: "Route en forêt",
-    image: require("../assets/focus/focus-rainforest-road.jpg"),
-  },
-  "night-bamboo": {
-    label: "Bambou nocturne",
-    image: require("../assets/focus/focus-night-bamboo.jpg"),
-  },
-  piano: { label: "Piano apaisant", image: require("../assets/focus/focus-piano.jpg") },
-  "violet-stones": {
-    label: "Galets violets",
-    image: require("../assets/focus/focus-violet-stones.jpg"),
-  },
-  "dew-flower": {
-    label: "Fleur en goutte",
-    image: require("../assets/focus/focus-dew-flower.jpg"),
-  },
-  "bamboo-fountain": {
-    label: "Source de bambou",
-    image: require("../assets/focus/focus-bamboo-fountain.jpg"),
-  },
-  "rainy-leaves": {
-    label: "Feuilles sous la pluie",
-    image: require("../assets/focus/focus-rainy-leaves.jpg"),
-  },
-  "moonlit-forest": {
-    label: "Clair de lune",
-    image: require("../assets/focus/focus-moonlit-forest.jpg"),
-  },
-  "green-dew": {
-    label: "Rosée verte",
-    image: require("../assets/focus/focus-green-dew.jpg"),
-  },
+  canopy: { label: "Canopée", image: require("../assets/focus/focus-canopy.jpg") },
+  tide: { label: "Marée", image: require("../assets/focus/focus-tide.jpg") },
+  dusk: { label: "Crépuscule", image: require("../assets/focus/focus-dusk.jpg") },
 };
 const pomodoroPresets = [
   { focus: 25, rest: 5, label: "25 / 5" },
@@ -244,7 +175,10 @@ function BackgroundChoice({
       accessibilityState={{ selected }}
       onPress={onPress}
       style={{
-        width: 116,
+        flexGrow: 1,
+        flexBasis: 80,
+        minWidth: 80,
+        maxWidth: 220,
         height: 78,
         borderRadius: 15,
         borderWidth: selected ? 3 : 1,
@@ -379,7 +313,7 @@ function FocusFullscreenModal({
         <ImageBackground
           source={backgrounds[focus.backgroundId].image}
           resizeMode="cover"
-          style={{ flex: 1 }}
+          style={{ flex: 1, width: "100%" }}
         >
           <ScrollView
             style={{ flex: 1 }}
@@ -645,10 +579,11 @@ export function FocusScreen() {
           source={backgrounds[focus.backgroundId].image}
           resizeMode="cover"
           imageStyle={{ borderRadius: 26 }}
-          style={{ borderRadius: 26, overflow: "hidden" }}
+          style={{ width: "100%", alignSelf: "stretch", borderRadius: 26, overflow: "hidden" }}
         >
           <View
             style={{
+              width: "100%",
               minHeight: compact ? 365 : 440,
               paddingHorizontal: compact ? 14 : 18,
               paddingVertical: compact ? 14 : 22,
@@ -744,15 +679,10 @@ export function FocusScreen() {
         <Card style={{ gap: 12 }}>
           <SectionHeading title="Ambiance" />
           <Text style={s.small}>
-            {FOCUS_BACKGROUND_IDS.length} fonds visuels sont inclus dans l’application et restent
-            disponibles hors connexion. Faites défiler horizontalement pour les parcourir.
+            {FOCUS_BACKGROUND_IDS.length} fonds abstraits, adaptés au cadrage mobile et ordinateur.
+            Le choix s’applique au minuteur et au plein écran.
           </Text>
-          <ScrollView
-            horizontal
-            nestedScrollEnabled
-            showsHorizontalScrollIndicator
-            contentContainerStyle={{ gap: 9, paddingRight: 4 }}
-          >
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 9 }}>
             {FOCUS_BACKGROUND_IDS.map((id) => (
               <BackgroundChoice
                 key={id}
@@ -761,7 +691,7 @@ export function FocusScreen() {
                 onPress={() => setFocus((current) => setFocusBackground(current, id))}
               />
             ))}
-          </ScrollView>
+          </View>
         </Card>
 
         <Field

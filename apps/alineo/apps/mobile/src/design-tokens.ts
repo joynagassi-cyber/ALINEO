@@ -64,11 +64,11 @@ export interface FocusTokens {
   focusRing: string;
 }
 
-/** Focus intentionally keeps a calm, dark canvas over photos, independent of workspace appearance. */
+/** Focus keeps a calm, dark canvas over its generated backgrounds, independent of workspace appearance. */
 export const focusTokens: Readonly<FocusTokens> = Object.freeze({
   canvas: "#0B1110",
-  overlay: "rgba(8,13,14,0.78)",
-  cardOverlay: "rgba(9,13,17,0.72)",
+  overlay: "rgba(8,13,14,0.7)",
+  cardOverlay: "rgba(9,13,17,0.7)",
   controlBorder: "rgba(255,255,255,0.25)",
   controlSurface: "rgba(255,255,255,0.1)",
   text: "#FFFFFF",
