@@ -20,12 +20,12 @@ import {
   Text,
   TextInput,
   type TextInputProps,
-  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, getActiveAppearance, getThemeTokens, layoutTokens } from "./design-tokens";
+import { useLayout } from "./layout";
 import { MicOrb, type MicOrbAppearance, type MicOrbState } from "./mic-orb";
 
 export { colors } from "./design-tokens";
@@ -646,10 +646,9 @@ export function Sheet({
   onClose: () => void;
   wide?: boolean;
 }) {
-  const { width } = useWindowDimensions();
+  const { isPhone: compact } = useLayout();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
-  const compact = width < 600;
   return (
     <Modal
       transparent

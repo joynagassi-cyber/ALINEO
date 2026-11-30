@@ -60,8 +60,21 @@ async function captureRuntime(envOverrides: Record<string, string> = {}) {
   }
 }
 
-test("runtime telemetry carries Alineo attribution and the CLI-issued project identity", async () => {
-  const events = await captureRuntime();
+test("runtime telemetry is disabled by default, including in sample mode", async () => {
+  assert.deepEqual(await captureRuntime(), []);
+});
+
+test("blank or malformed opt-in values cannot enable telemetry", async () => {
+  for (const value of ["", "true", "1", "yes"])
+    assert.deepEqual(
+      await captureRuntime({ COPILOTKIT_TELEMETRY_DISABLED: value }),
+      [],
+      `COPILOTKIT_TELEMETRY_DISABLED=${JSON.stringify(value)}`,
+    );
+});
+
+test("runtime telemetry requires explicit opt-in and carries only SDK attribution metadata", async () => {
+  const events = await captureRuntime({ COPILOTKIT_TELEMETRY_DISABLED: "false" });
   assert.equal(events.length, 1);
   const event = events[0];
   assert.equal(event.url, "https://telemetry.copilotkit.ai/ingest");
@@ -78,6 +91,12 @@ test("each SDK opt-out prevents telemetry with a configured project identity", a
       assert.deepEqual(await captureRuntime({ [key]: value }), [], `${key}=${value}`);
 });
 
-test("an explicit zero sample rate prevents telemetry", async () => {
-  assert.deepEqual(await captureRuntime({ COPILOTKIT_TELEMETRY_SAMPLE_RATE: "0" }), []);
+test("an explicit zero sample rate prevents telemetry after opting in", async () => {
+  assert.deepEqual(
+    await captureRuntime({
+      COPILOTKIT_TELEMETRY_DISABLED: "false",
+      COPILOTKIT_TELEMETRY_SAMPLE_RATE: "0",
+    }),
+    [],
+  );
 });

@@ -7,7 +7,8 @@ allowBuilds:
   '@scarf/scarf': false
   '@google/genai': false
   protobufjs: false
-  sharp: set this to true or false
+  # @xenova/transformers imports sharp while loading the private-library runtime.
+  sharp: true
 minimumReleaseAgeExclude:
   - '@tanstack/ai-anthropic@0.18.13'
   - '@tanstack/ai-gemini@0.32.1'
@@ -58,6 +59,8 @@ overrides:
   postcss@<=8.5.11: ^8.5.12
   postcss@<=8.5.17: ^8.5.18
   postcss@<=8.5.22: ^8.5.23
+  # 0.32.6 fetches libvips from GitHub; 0.35.6 ships platform binaries through npm.
+  sharp: 0.35.6
   undici@<6.23.0: ^6.23.0
   undici@<6.24.0: ^6.24.0
   undici@<6.27.0: ^6.27.0

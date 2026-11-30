@@ -35,10 +35,18 @@ import type {
   RunEvent,
 } from "../../../packages/domain/src/agent";
 import { useAgentWorkspace } from "./agent-workspace";
+import { useContextPanel } from "./context-panel";
 import { layoutTokens, useAppearance } from "./design-tokens";
+import { useLayout } from "./layout";
 import { frenchCount, frenchStatusLabel } from "./locale";
 import { resolveMicOrbAppearance } from "./mic-orb";
-import { type ProjectProgress, prioritizeProjects, projectProgress } from "./project-portfolio";
+import {
+  type ProjectProgress,
+  type ProjectSortKey,
+  prioritizeProjects,
+  projectProgress,
+  sortProjectProgress,
+} from "./project-portfolio";
 import { ActivityScreen, ConnectionsScreen, ModelProviderSettings } from "./screens";
 import {
   Button,
@@ -1265,8 +1273,11 @@ function IdeaCard({ idea }: { idea: Idea }) {
 export function GoalsScreen() {
   const { data, delegate } = useAgentWorkspace();
   const { open } = useWorkspace();
+  const layout = useLayout();
+  const { register } = useContextPanel();
   const [adding, setAdding] = useState<string>();
   const [selectedGoal, setSelectedGoal] = useState<string>();
+  const [projectSort, setProjectSort] = useState<ProjectSortKey>("priority");
   const [selectedMonitor, setSelectedMonitor] = useState<string>();
   const [showAll, setShowAll] = useState(false);
   const [portfolioBusy, setPortfolioBusy] = useState(false);
@@ -1279,6 +1290,15 @@ export function GoalsScreen() {
   const projectMetrics = prioritizeProjects(
     projects.map((project) => projectProgress(project, data?.tasks || [])),
   );
+  const sortedProjectMetrics = sortProjectProgress(projectMetrics, projectSort);
+  useEffect(() => {
+    if (!layout.hasContextPanel || !goal) return;
+    return register(
+      `goal:${goal.id}`,
+      `Projet · ${goal.title}`,
+      <GoalCard goal={goal} onOpenTask={() => setSelectedGoal(undefined)} />,
+    );
+  }, [goal, layout.hasContextPanel, register]);
   const totalProjectUnits = projectMetrics.reduce((total, item) => total + item.totalUnits, 0);
   const completedProjectUnits = projectMetrics.reduce(
     (total, item) => total + item.completedUnits,
@@ -1412,13 +1432,105 @@ export function GoalsScreen() {
                 Aucun historique temporel n’étant conservé, aucune tendance n’est inventée.
               </Text>
             </Card>
-            {projectMetrics.map((item) => (
-              <ProjectPortfolioCard
-                key={item.project.id}
-                progress={item}
-                onPress={() => setSelectedGoal(item.project.id)}
-              />
-            ))}
+            {layout.hasContextPanel ? (
+              <Card style={{ padding: 14, gap: 10 }}>
+                <View style={[s.row, { alignItems: "center", flexWrap: "wrap", gap: 7 }]}>
+                  <Text style={s.small}>Trier par</Text>
+                  {(
+                    [
+                      ["priority", "Priorité"],
+                      ["title", "Titre"],
+                      ["status", "Statut"],
+                      ["progress", "Progression"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <Button
+                      key={key}
+                      small
+                      selected={projectSort === key}
+                      primary={projectSort === key}
+                      onPress={() => setProjectSort(key)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </View>
+                <View
+                  style={[
+                    s.row,
+                    {
+                      gap: 8,
+                      paddingHorizontal: 8,
+                      paddingVertical: 7,
+                      borderBottomWidth: 1,
+                      borderBottomColor: colors.line,
+                    },
+                  ]}
+                >
+                  <Text style={[s.label, { flex: 2.4 }]}>Titre</Text>
+                  <Text style={[s.label, { flex: 1 }]}>Statut</Text>
+                  <Text style={[s.label, { flex: 1.4 }]}>Progression</Text>
+                  <Text style={[s.label, { flex: 1.2 }]}>Échéance</Text>
+                </View>
+                <View accessibilityRole="list" style={{ gap: 3 }}>
+                  {sortedProjectMetrics.map((item) => (
+                    <Pressable
+                      key={item.project.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ouvrir le projet ${item.project.title}. ${statusLabel(item.project.status)}. ${item.percent === null ? "Avancement non mesuré" : `${item.percent} pour cent`}. Aucune échéance renseignée.`}
+                      accessibilityState={{ selected: selectedGoal === item.project.id }}
+                      onPress={() => setSelectedGoal(item.project.id)}
+                      style={({ pressed }) => ({
+                        minHeight: 48,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8,
+                        paddingHorizontal: 8,
+                        borderRadius: 8,
+                        backgroundColor:
+                          selectedGoal === item.project.id
+                            ? colors.sky
+                            : pressed
+                              ? colors.raised
+                              : "transparent",
+                      })}
+                    >
+                      <Text numberOfLines={1} style={[s.text, { flex: 2.4, fontWeight: "600" }]}>
+                        {item.project.title}
+                      </Text>
+                      <Text numberOfLines={1} style={[s.small, { flex: 1 }]}>
+                        {statusLabel(item.project.status)}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          s.small,
+                          { flex: 1.4, color: item.percent === null ? colors.muted : colors.text },
+                        ]}
+                      >
+                        {item.percent === null
+                          ? "Non mesurée"
+                          : `${item.percent} % · ${item.completedUnits}/${item.totalUnits}`}
+                      </Text>
+                      <Text numberOfLines={1} style={[s.small, { flex: 1.2 }]}>
+                        Non renseignée
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={s.small}>
+                  Aucune date d’échéance n’est enregistrée dans les données de projet.
+                </Text>
+              </Card>
+            ) : (
+              sortedProjectMetrics.map((item) => (
+                <ProjectPortfolioCard
+                  key={item.project.id}
+                  progress={item}
+                  onPress={() => setSelectedGoal(item.project.id)}
+                />
+              ))
+            )}
             <Card style={{ gap: 10, backgroundColor: colors.lavender }}>
               <View style={[s.row, { gap: 9 }]}>
                 <ListChecks size={20} color={colors.accentDark} />
@@ -1592,7 +1704,7 @@ export function GoalsScreen() {
           )}
         </Sheet>
       )}
-      {goal && (
+      {goal && !layout.hasContextPanel && (
         <Sheet title={goal.title} onClose={() => setSelectedGoal(undefined)}>
           <GoalCard goal={goal} onOpenTask={() => setSelectedGoal(undefined)} />
         </Sheet>

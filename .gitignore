@@ -26,3 +26,9 @@ Thumbs.db
 # Private, copyrighted RAG corpus and source archive (never commit or redistribute)
 kb/
 google_drive/
+
+# Local QA captures and downloaded image-search previews
+/.alineo-chat-desktop.png
+/.alineo-prayer-desktop.png
+/.alineo-prayer-mobile.png
+/image-search/

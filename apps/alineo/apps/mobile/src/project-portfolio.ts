@@ -82,3 +82,27 @@ export function prioritizeProjects(projects: ProjectProgress[]): ProjectProgress
             : 0;
   return [...projects].sort((a, b) => score(b) - score(a));
 }
+
+export type ProjectSortKey = "priority" | "title" | "status" | "progress";
+
+/** Sorts projects only by persisted fields and calculated progress; unknown progress stays last. */
+export function sortProjectProgress(
+  projects: ProjectProgress[],
+  sort: ProjectSortKey = "priority",
+): ProjectProgress[] {
+  if (sort === "priority") return prioritizeProjects(projects);
+  const statusOrder: Record<Goal["status"], number> = { active: 0, paused: 1, completed: 2 };
+  return [...projects].sort((a, b) => {
+    if (sort === "title") return a.project.title.localeCompare(b.project.title, "fr");
+    if (sort === "status") {
+      return (
+        statusOrder[a.project.status] - statusOrder[b.project.status] ||
+        a.project.title.localeCompare(b.project.title, "fr")
+      );
+    }
+    if (a.percent === null)
+      return b.percent === null ? a.project.title.localeCompare(b.project.title, "fr") : 1;
+    if (b.percent === null) return -1;
+    return b.percent - a.percent || a.project.title.localeCompare(b.project.title, "fr");
+  });
+}

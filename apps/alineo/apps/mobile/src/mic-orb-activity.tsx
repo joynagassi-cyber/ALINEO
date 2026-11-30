@@ -323,7 +323,7 @@ export function MicOrbActivity({
         pointerEvents="box-none"
         style={{
           position: "absolute",
-          right: desktop ? 26 : 16,
+          right: desktop ? 26 : 20,
           ...(mobileChatIsActive ? { top: 134 } : { bottom }),
           zIndex: 40,
         }}

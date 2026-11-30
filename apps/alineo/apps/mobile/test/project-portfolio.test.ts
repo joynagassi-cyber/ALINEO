@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentTask, Goal } from "../../../packages/domain/src/agent";
-import { prioritizeProjects, projectProgress } from "../src/project-portfolio";
+import { prioritizeProjects, projectProgress, sortProjectProgress } from "../src/project-portfolio";
 
 function project(milestones: Goal["milestones"], overrides: Partial<Goal> = {}): Goal {
   return {
@@ -92,6 +92,22 @@ test("projects without recorded milestones or tasks are unmeasured, not zero-per
   assert.equal(result.totalUnits, 0);
   assert.equal(result.percent, null);
   assert.match(result.nextStep, /Ajouter un premier jalon/);
+});
+
+test("desktop project sort uses title and calculated progress with unmeasured rows last", () => {
+  const a = project([{ id: "a1", title: "Étape", done: true }], { id: "a", title: "Alpha" });
+  const b = project([{ id: "b1", title: "Étape", done: false }], { id: "b", title: "Bêta" });
+  const c = project([], { id: "c", title: "Gamma" });
+  const metrics = [projectProgress(b, []), projectProgress(c, []), projectProgress(a, [])];
+
+  assert.deepEqual(
+    sortProjectProgress(metrics, "title").map((item) => item.project.title),
+    ["Alpha", "Bêta", "Gamma"],
+  );
+  assert.deepEqual(
+    sortProjectProgress(metrics, "progress").map((item) => item.project.id),
+    ["a", "b", "c"],
+  );
 });
 
 test("portfolio prioritization puts evidenced blockers ahead of work in progress", () => {

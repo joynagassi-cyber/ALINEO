@@ -23,9 +23,12 @@ if (existsSync(".env")) {
           : "Unset them to use the .env values."),
     );
 }
-// Capture the full setup/activation funnel while preserving explicit SDK opt-outs
-// and any deployment-specific sampling rate. Config loads before runtime imports.
+// Keep SDK telemetry off in sample and live deployments unless the operator opts in.
+// Only an explicit false enables it; normalize blank or malformed values to true.
+// Config loads before runtime imports so the SDK observes this setting.
 process.env.COPILOTKIT_TELEMETRY_SAMPLE_RATE ??= "1";
+process.env.COPILOTKIT_TELEMETRY_DISABLED =
+  process.env.COPILOTKIT_TELEMETRY_DISABLED?.trim().toLowerCase() === "false" ? "false" : "true";
 
 export interface Config {
   mode: "sample" | "live";

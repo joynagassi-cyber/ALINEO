@@ -4,7 +4,6 @@ import {
   ArrowDownToLine,
   ArrowUpRight,
   CalendarDays,
-  Check,
   CheckCheck,
   ChevronLeft,
   ChevronRight,
@@ -29,7 +28,6 @@ import {
   Pressable,
   ScrollView,
   Text,
-  useWindowDimensions,
   View,
 } from "react-native";
 import type {
@@ -45,7 +43,6 @@ import {
   MODEL_PROVIDER_ORDER,
   type ModelProviderId,
 } from "../../../packages/domain/src/model-providers";
-import { useAgentWorkspace } from "./agent-workspace";
 import { API_URL, sessionHeaders } from "./api";
 import {
   BrandIcon,
@@ -55,8 +52,11 @@ import {
 } from "./brand-icon";
 import { browserAddress } from "./browser-address";
 import { localDateTime, startOfWeekDate, startOfZonedDay, zonedInstant } from "./date-time";
-import { layoutTokens } from "./design-tokens";
+import { useLayout } from "./layout";
 import { frenchCount, frenchStatusLabel } from "./locale";
+import { AgendaRow } from "./screens/today/agenda-row";
+import { Avatar } from "./screens/today/avatar";
+import { eventDate, todayDate } from "./screens/today/model";
 import {
   Button,
   Card,
@@ -70,7 +70,6 @@ import {
   IconButton,
   LinkRow,
   LoadingNotice,
-  Mascot,
   relativeDate,
   resultSummary,
   SectionHeading,
@@ -78,417 +77,12 @@ import {
   s,
   timeLabel,
 } from "./ui";
+
+export { TodayScreen } from "./screens/today";
+export { AgendaRow } from "./screens/today/agenda-row";
+
 import { useWorkspace } from "./workspace";
 
-function todayDate() {
-  return localDateTime(new Date().toISOString(), Intl.DateTimeFormat().resolvedOptions().timeZone)
-    .date;
-}
-function eventDate(event: CalendarEvent) {
-  return event.allDay ? event.start : localDateTime(event.start, event.timeZone).date;
-}
-export function TodayScreen() {
-  const { workspace: w, navigate, open, ask } = useWorkspace();
-  const { data: agent } = useAgentWorkspace();
-  const wide = useWindowDimensions().width > 1180;
-  const pending = w.actions.filter((a) => a.status === "awaiting_review");
-  const unread = w.mail.filter((m) => m.unread);
-  const today = todayDate();
-  const events = w.events
-    .filter((e) => eventDate(e) === today)
-    .sort((a, b) => a.start.localeCompare(b.start));
-  return (
-    <View style={{ gap: 25 }}>
-      <View
-        style={[
-          {
-            backgroundColor: colors.sky,
-            borderRadius: 24,
-            padding: 32,
-            minHeight: 228,
-            overflow: "hidden",
-          },
-          s.row,
-        ]}
-      >
-        <View style={{ flex: 1, gap: 15, zIndex: 1 }}>
-          <View style={[s.row, { gap: 7 }]}>
-            <Sparkles size={13} color={colors.accentDark} />
-            <Text style={[s.label, { color: colors.accentDark }]}>
-              Un peu de clarté, chaque jour
-            </Text>
-          </View>
-          <Text
-            style={{
-              fontSize: wide ? 39 : 29,
-              lineHeight: wide ? 45 : 36,
-              letterSpacing: -1.7,
-              fontWeight: "500",
-              color: colors.text,
-            }}
-          >
-            Votre journée, avec plus d’espace{"\n"}pour respirer.
-          </Text>
-          <Text style={[s.muted, { maxWidth: 420, color: colors.muted }]}>
-            {events.length
-              ? `${events.length} événement${events.length > 1 ? "s" : ""} dans votre calendrier`
-              : "Votre calendrier est dégagé"}
-            {unread.length
-              ? `, ${unread.length} courriel${unread.length > 1 ? "s" : ""} non lu${unread.length > 1 ? "s" : ""}`
-              : ""}
-            .{"\n"}Faisons de la place à l’essentiel.
-          </Text>
-          <Button
-            onPress={() => ask("Aide-moi à organiser ma journée")}
-            icon={Sparkles}
-            primary
-            style={{ alignSelf: "flex-start", marginTop: 5 }}
-          >
-            Organiser ma journée
-          </Button>
-        </View>
-        {wide && (
-          <View style={{ width: 220, height: 210, alignItems: "center", justifyContent: "center" }}>
-            <View
-              style={{
-                position: "absolute",
-                width: 190,
-                height: 190,
-                borderRadius: 100,
-                backgroundColor: colors.accent,
-              }}
-            />
-            <View
-              style={{
-                position: "absolute",
-                width: 145,
-                height: 145,
-                borderRadius: 80,
-                borderWidth: 1,
-                borderColor: colors.line,
-              }}
-            />
-            <Mascot
-              size={94}
-              variant={agent?.identity.avatar}
-              appearance={agent?.identity.micOrb}
-            />
-            <View
-              style={[
-                s.row,
-                {
-                  position: "absolute",
-                  top: 17,
-                  left: -19,
-                  padding: 11,
-                  gap: 7,
-                  backgroundColor: colors.card,
-                  borderRadius: 13,
-                  transform: [{ rotate: "-7deg" }],
-                },
-              ]}
-            >
-              <Check size={14} color={colors.accentDark} />
-              <Text style={s.small}>Une journée plus légère</Text>
-            </View>
-            <View
-              style={[
-                s.row,
-                {
-                  position: "absolute",
-                  bottom: 18,
-                  right: -8,
-                  padding: 12,
-                  gap: 8,
-                  backgroundColor: colors.card,
-                  borderRadius: 13,
-                  transform: [{ rotate: "5deg" }],
-                },
-              ]}
-            >
-              <CalendarDays size={17} color={colors.accentDark} />
-              <Text style={s.small}>Tout au même endroit</Text>
-            </View>
-          </View>
-        )}
-      </View>
-      <View style={{ flexDirection: "row", gap: 13, flexWrap: "wrap" }}>
-        {[
-          {
-            label: "COURRIELS NON LUS",
-            value: unread.length,
-            note: "Un œil sur votre boîte de réception",
-            icon: Mail,
-            section: "mail" as const,
-            tint: colors.sky,
-          },
-          {
-            label: "AUJOURD’HUI",
-            value: events.length,
-            note: "Faites de la place à vos priorités",
-            icon: CalendarDays,
-            section: "calendar" as const,
-            tint: colors.green,
-          },
-          {
-            label: "À VALIDER",
-            value: pending.length,
-            note: "Votre validation fait avancer les choses",
-            icon: ShieldCheck,
-            section: "activity" as const,
-            tint: colors.lavender,
-          },
-        ].map((item) => (
-          <Pressable
-            key={item.label}
-            accessibilityRole="button"
-            accessibilityLabel={`Ouvrir ${item.label.toLowerCase()} : ${item.note}`}
-            onPress={() => navigate(item.section)}
-            style={{ flex: 1, minWidth: 180 }}
-          >
-            <Card style={{ padding: 21, height: 126 }}>
-              <View style={s.between}>
-                <Text style={[s.label, { fontSize: 12, letterSpacing: 0.6 }]}>{item.label}</Text>
-                <View
-                  style={[
-                    s.iconBox,
-                    { width: 31, height: 31, borderRadius: 10, backgroundColor: item.tint },
-                  ]}
-                >
-                  <item.icon size={15} color={colors.text} />
-                </View>
-              </View>
-              <Text style={{ fontSize: 29, color: colors.text, letterSpacing: -1, marginTop: -2 }}>
-                {String(item.value).padStart(2, "0")}
-              </Text>
-              <Text style={[s.small, { marginTop: 3 }]}>{item.note}</Text>
-            </Card>
-          </Pressable>
-        ))}
-      </View>
-      <View style={{ flexDirection: wide ? "row" : "column", gap: 22 }}>
-        <Card style={{ flex: 1 }}>
-          <SectionHeading
-            title="Dans votre calendrier"
-            action="Tout le calendrier"
-            onPress={() => navigate("calendar")}
-          />
-          {events.length ? (
-            events.slice(0, 3).map((e, i) => <AgendaRow key={e.id} event={e} index={i} />)
-          ) : (
-            <Empty
-              icon={CalendarDays}
-              title="Un peu d’espace"
-              detail="Aucun événement prévu aujourd’hui."
-            />
-          )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Créer un événement dans le calendrier"
-            accessibilityHint="Ouvrir le formulaire de création d’événement."
-            onPress={() => open({ type: "event" })}
-            style={[
-              s.row,
-              {
-                gap: 8,
-                minHeight: layoutTokens.minTouchTarget,
-                paddingTop: 15,
-                marginTop: 9,
-                borderTopWidth: 1,
-                borderTopColor: colors.line,
-              },
-            ]}
-          >
-            <Plus size={15} color={colors.muted} />
-            <Text style={s.small}>Prévoir un moment</Text>
-          </Pressable>
-        </Card>
-        <Card style={{ flex: 1 }}>
-          <SectionHeading
-            title="Dans votre boîte de réception"
-            action="Ouvrir le courrier"
-            onPress={() => navigate("mail")}
-          />
-          {w.mail.length ? (
-            w.mail.slice(0, 3).map((m, i) => (
-              <Pressable
-                key={m.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Ouvrir le message de ${m.sender} : ${m.subject}${m.unread ? ", non lu" : ""}`}
-                onPress={() => open({ type: "mail", mail: m })}
-                style={[
-                  s.row,
-                  {
-                    gap: 12,
-                    paddingVertical: 13,
-                    borderTopWidth: i ? 1 : 0,
-                    borderTopColor: colors.line,
-                  },
-                ]}
-              >
-                <Avatar name={m.sender} index={i} />
-                <View style={{ flex: 1, gap: 3 }}>
-                  <View style={s.between}>
-                    <Text style={[s.text, { fontSize: 12, fontWeight: "600" }]}>{m.sender}</Text>
-                    <Text style={s.small}>{timeLabel(m.date)}</Text>
-                  </View>
-                  <Text numberOfLines={1} style={[s.text, { fontSize: 12, lineHeight: 18 }]}>
-                    {m.subject}
-                  </Text>
-                  <Text numberOfLines={1} style={s.small}>
-                    {m.body.replace(/\n/g, " ")}
-                  </Text>
-                </View>
-                {m.unread && (
-                  <View
-                    style={{ width: 5, height: 5, borderRadius: 4, backgroundColor: colors.focus }}
-                  />
-                )}
-              </Pressable>
-            ))
-          ) : (
-            <Empty
-              icon={Inbox}
-              title="Votre boîte est calme"
-              detail="Connectez Google dans Applications pour afficher vos messages ici."
-            />
-          )}
-        </Card>
-      </View>
-      <View style={{ flexDirection: wide ? "row" : "column", gap: 22 }}>
-        <Card style={{ flex: 1, backgroundColor: colors.orange }}>
-          <SectionHeading title="Un coup de main pour les petites choses" />
-          <Text style={[s.muted, { marginBottom: 15 }]}>
-            Dites-moi ce que vous avez en tête. Je m’occupe du reste.
-          </Text>
-          {[
-            "Qu’est-ce qui mérite mon attention aujourd’hui ?",
-            "Aide-moi à faire le tri dans mes courriels",
-            "Montre-moi mes documents récents",
-          ].map((prompt) => (
-            <Pressable
-              key={prompt}
-              accessibilityRole="button"
-              accessibilityLabel={`Demander à Alineo : ${prompt}`}
-              accessibilityHint="Ouvrir cette suggestion dans le chat."
-              onPress={() => ask(prompt)}
-              style={[
-                s.between,
-                { borderTopWidth: 1, borderTopColor: colors.line, paddingVertical: 13 },
-              ]}
-            >
-              <Text style={[s.text, { fontSize: 12 }]}>{prompt}</Text>
-              <ArrowUpRight size={15} color={colors.muted} />
-            </Pressable>
-          ))}
-        </Card>
-        <Card style={{ flex: 1 }}>
-          <SectionHeading
-            title={pending.length ? "À valider" : "Activité récente"}
-            action="Tout afficher"
-            onPress={() => navigate("activity")}
-          />
-          {pending.length
-            ? pending
-                .slice(0, 3)
-                .map((a) => (
-                  <LinkRow
-                    key={a.id}
-                    title={a.title}
-                    detail="Préparée · en attente de votre validation"
-                    onPress={() => open({ type: "review", action: a })}
-                    icon={ShieldCheck}
-                    tint={colors.lavender}
-                  />
-                ))
-            : w.activity.slice(0, 3).map((a) => (
-                <View key={a.id} style={[s.row, { gap: 13, paddingVertical: 12 }]}>
-                  <View
-                    style={[s.iconBox, { width: 32, height: 32, backgroundColor: colors.green }]}
-                  >
-                    <Check size={14} color={colors.text} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[s.text, { fontSize: 12 }]}>{a.title}</Text>
-                    <Text style={s.small}>{relativeDate(a.date)}</Text>
-                  </View>
-                </View>
-              ))}
-          {!pending.length && !w.activity.length && (
-            <Text style={s.muted}>
-              Votre espace est prêt. Les actions et leurs résultats apparaîtront dans votre
-              activité.
-            </Text>
-          )}
-        </Card>
-      </View>
-    </View>
-  );
-}
-function Avatar({ name, index = 0 }: { name: string; index?: number }) {
-  return (
-    <View
-      style={{
-        width: 35,
-        height: 35,
-        borderRadius: 12,
-        backgroundColor: [colors.orange, colors.lavender, colors.green, colors.sky][index % 4],
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-    >
-      <Text style={{ color: colors.text, fontSize: 12, fontWeight: "500" }}>
-        {name
-          .split(" ")
-          .map((p) => p[0])
-          .slice(0, 2)
-          .join("")}
-      </Text>
-    </View>
-  );
-}
-export function AgendaRow({
-  event: e,
-  index = 0,
-  neighbors,
-}: {
-  event: CalendarEvent;
-  index?: number;
-  neighbors?: CalendarEvent[];
-}) {
-  const { open } = useWorkspace();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Ouvrir l’événement : ${e.title}, ${e.allDay ? "toute la journée" : timeLabel(e.start, e.timeZone)}${e.location ? `, ${e.location}` : ""}`}
-      onPress={() => open({ type: "event", event: e, neighbors })}
-      style={[s.row, { gap: 16, paddingVertical: 14, minHeight: 64 }]}
-    >
-      <View style={{ width: 65 }}>
-        <Text style={s.text}>{e.allDay ? "Toute la journée" : timeLabel(e.start, e.timeZone)}</Text>
-        {!e.allDay && <Text style={s.small}>{timeLabel(e.end, e.timeZone)}</Text>}
-      </View>
-      <View
-        style={{
-          width: 3,
-          height: 42,
-          borderRadius: 4,
-          backgroundColor: [colors.accent, colors.green, colors.lavender][index % 3],
-        }}
-      />
-      <View style={{ flex: 1, gap: 3 }}>
-        <Text style={[s.text, { fontSize: 13, fontWeight: "500" }]}>{e.title}</Text>
-        <Text numberOfLines={1} style={s.small}>
-          {e.location ||
-            (e.attendees.length
-              ? `${e.attendees.length} participant${e.attendees.length > 1 ? "s" : ""}`
-              : "Un moment pour vous")}
-        </Text>
-      </View>
-      <ChevronRight size={14} color={colors.muted} />
-    </Pressable>
-  );
-}
 export function MailScreen() {
   const { workspace: w, api, open, navigate } = useWorkspace();
   const [query, setQuery] = useState("");
@@ -697,6 +291,7 @@ function plusDays(date: string, days: number) {
 }
 export function CalendarScreen() {
   const { workspace: w, api, open, navigate } = useWorkspace();
+  const layout = useLayout();
   const [date, setDate] = useState(todayDate());
   const [all, setAll] = useState(false);
   const [calendars, setCalendars] = useState<CalendarChoice[]>([]);
@@ -809,23 +404,45 @@ export function CalendarScreen() {
   }
   return (
     <View style={{ gap: 20 }}>
-      <View style={[s.between, { gap: 12, flexWrap: "wrap" }]}>
-        <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
-          <Heading level={2} style={s.title}>
+      <View
+        style={{
+          flexDirection: layout.isPhone ? "column" : "row",
+          alignItems: layout.isPhone ? "flex-start" : "center",
+          justifyContent: layout.isPhone ? "flex-start" : "space-between",
+          gap: 12,
+          flexWrap: "wrap",
+        }}
+      >
+        <View
+          style={[
+            s.row,
+            {
+              gap: 8,
+              flexWrap: "wrap",
+              alignItems: "center",
+              width: layout.isPhone ? "100%" : undefined,
+              flex: layout.isPhone ? undefined : 1,
+              minWidth: 0,
+            },
+          ]}
+        >
+          <Heading level={2} style={[s.title, { flexShrink: 1 }]}>
             {anchor.toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}
           </Heading>
-          <IconButton
-            icon={ChevronLeft}
-            label="Semaine précédente"
-            hint="Afficher les sept jours précédents."
-            onPress={() => setDate(plusDays(date, -7))}
-          />
-          <IconButton
-            icon={ChevronRight}
-            label="Semaine suivante"
-            hint="Afficher les sept jours suivants."
-            onPress={() => setDate(plusDays(date, 7))}
-          />
+          <View style={[s.row, { gap: 8, flexShrink: 0 }]}>
+            <IconButton
+              icon={ChevronLeft}
+              label="Semaine précédente"
+              hint="Afficher les sept jours précédents."
+              onPress={() => setDate(plusDays(date, -7))}
+            />
+            <IconButton
+              icon={ChevronRight}
+              label="Semaine suivante"
+              hint="Afficher les sept jours suivants."
+              onPress={() => setDate(plusDays(date, 7))}
+            />
+          </View>
         </View>
         <Button
           primary

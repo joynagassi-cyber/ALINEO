@@ -12,7 +12,7 @@ import {
   Users,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import type {
   PrayerMember,
   PrayerMemberKind,
@@ -20,6 +20,8 @@ import type {
   PrayerSession,
   PrayerWorkspace,
 } from "../../../packages/domain/src";
+import { useContextPanel } from "./context-panel";
+import { useLayout } from "./layout";
 import {
   addPrayerMember,
   addPrayerSession,
@@ -116,10 +118,12 @@ function MemberCard({
   member,
   onEdit,
   onAdvance,
+  onSelect,
 }: {
   member: PrayerMember;
   onEdit: () => void;
   onAdvance: () => void;
+  onSelect?: () => void;
 }) {
   const MemberIcon = member.kind === "family" ? Users : Heart;
   return (
@@ -146,6 +150,11 @@ function MemberCard({
       </View>
       <Text style={s.muted}>{member.description}</Text>
       <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+        {onSelect && (
+          <Button small onPress={onSelect}>
+            Détails
+          </Button>
+        )}
         <Button small icon={ArrowRight} onPress={onAdvance}>
           Passer à « {prayerStatusLabel(nextPrayerStatus(member.status))} »
         </Button>
@@ -444,8 +453,11 @@ function agentPrayerPrompt(prayer: PrayerWorkspace) {
 
 export function IntercessionScreen() {
   const { api, ask, notify } = useWorkspace();
-  const { width } = useWindowDimensions();
-  const compact = width < 620;
+  const layout = useLayout();
+  const { width } = layout;
+  const compact = layout.isPhone;
+  const desktop = layout.hasContextPanel;
+  const { register } = useContextPanel();
   const [prayer, setPrayer] = useState<PrayerWorkspace | null>(null);
   const prayerRef = useRef<PrayerWorkspace | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
@@ -456,6 +468,7 @@ export function IntercessionScreen() {
   const [saving, setSaving] = useState(false);
   const [view, setView] = useState<"list" | "kanban" | "matrix">("list");
   const [editingMember, setEditingMember] = useState<PrayerMember | "new" | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState<string>();
   const [today, setToday] = useState(localDateStamp);
 
   useEffect(() => {
@@ -544,6 +557,39 @@ export function IntercessionScreen() {
       milestones: milestones.length,
     };
   }, [prayer, today]);
+  const selectedMember = prayer?.members.find((member) => member.id === selectedMemberId);
+  useEffect(() => {
+    if (!desktop) return;
+    const content = selectedMember ? (
+      <View style={{ gap: 12 }}>
+        <View style={{ gap: 4 }}>
+          <Text style={s.label}>{prayerMemberKindLabel(selectedMember.kind)}</Text>
+          <Text style={s.heading}>{displayMemberName(selectedMember)}</Text>
+        </View>
+        <Text style={s.label}>Descriptif et sujets de prière</Text>
+        <Text style={s.muted}>{selectedMember.description || "Aucun descriptif enregistré."}</Text>
+        <View style={[s.row, { gap: 7, flexWrap: "wrap" }]}>
+          <Chip tint={selectedMember.urgent ? colors.orange : undefined}>
+            {selectedMember.urgent ? "Urgent" : "À son rythme"}
+          </Chip>
+          <Chip tint={selectedMember.important ? colors.green : undefined}>
+            {selectedMember.important ? "Important" : "À garder en veille"}
+          </Chip>
+          <Chip>{prayerStatusLabel(selectedMember.status)}</Chip>
+        </View>
+        <Button onPress={() => setEditingMember(selectedMember)}>Modifier cette fiche</Button>
+      </View>
+    ) : (
+      <Text style={s.muted}>
+        Sélectionnez une entrée dans votre liste pour consulter son détail ici.
+      </Text>
+    );
+    return register(
+      selectedMember ? `prayer-member:${selectedMember.id}` : "prayer-details",
+      selectedMember ? `Détail · ${displayMemberName(selectedMember)}` : "Prière · Détails",
+      content,
+    );
+  }, [desktop, register, selectedMember]);
 
   const handleSaveMember = (draft: PrayerMemberDraft, status: PrayerMemberStatus) => {
     const now = new Date();
@@ -633,8 +679,14 @@ export function IntercessionScreen() {
       {saving && !saveError && <Text style={s.small}>Enregistrement de votre espace…</Text>}
 
       {!!prayer && (
-        <>
-          <View style={{ gap: 14 }}>
+        <View
+          style={{
+            flexDirection: desktop ? "row" : "column",
+            alignItems: "flex-start",
+            gap: desktop ? 18 : 20,
+          }}
+        >
+          <View style={[{ gap: 14, minWidth: 0 }, desktop ? { flex: 1 } : { width: "100%" }]}>
             <View style={[s.row, { justifyContent: "space-between", gap: 10, flexWrap: "wrap" }]}>
               <View style={{ flex: 1, minWidth: 180 }}>
                 <SectionHeading title="Votre liste de prière" />
@@ -683,6 +735,7 @@ export function IntercessionScreen() {
                     key={member.id}
                     member={member}
                     onEdit={() => setEditingMember(member)}
+                    onSelect={desktop ? () => setSelectedMemberId(member.id) : undefined}
                     onAdvance={() =>
                       commit((current) =>
                         setPrayerMemberStatus(current, member.id, nextPrayerStatus(member.status)),
@@ -719,6 +772,7 @@ export function IntercessionScreen() {
                             key={member.id}
                             member={member}
                             onEdit={() => setEditingMember(member)}
+                            onSelect={desktop ? () => setSelectedMemberId(member.id) : undefined}
                             onAdvance={() =>
                               commit((current) =>
                                 setPrayerMemberStatus(
@@ -753,7 +807,7 @@ export function IntercessionScreen() {
             )}
           </View>
 
-          <View style={{ gap: 14 }}>
+          <View style={[{ gap: 14, minWidth: 0 }, desktop ? { flex: 1 } : { width: "100%" }]}>
             <View style={[s.row, { justifyContent: "space-between", gap: 10, flexWrap: "wrap" }]}>
               <View style={{ flex: 1, minWidth: 200 }}>
                 <SectionHeading title="Rythme quotidien · jeûne et intercession" />
@@ -816,7 +870,7 @@ export function IntercessionScreen() {
               ))}
             </View>
           </View>
-        </>
+        </View>
       )}
 
       {editingMember && (
