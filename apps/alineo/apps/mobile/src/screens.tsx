@@ -16,10 +16,9 @@ import {
   Mail,
   Plus,
   ShieldCheck,
-  Sparkles,
   Upload,
 } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AppState,
   Image,
@@ -51,6 +50,15 @@ import {
   ModelProviderLogo,
 } from "./brand-icon";
 import { browserAddress } from "./browser-address";
+import {
+  type ConnectorCatalogPage,
+  type ConnectorCatalogToolkit,
+  type ConnectorCategoryOption,
+  connectorLogoPresentation,
+  isSafeComposioLogoUrl,
+  mergeConnectorCatalogItems,
+  mergeConnectorCategories,
+} from "./connector-catalog";
 import { localDateTime, startOfWeekDate, startOfZonedDay, zonedInstant } from "./date-time";
 import { useLayout } from "./layout";
 import { frenchCount, frenchStatusLabel } from "./locale";
@@ -1343,24 +1351,6 @@ const plannedIntegrations: Record<
   string,
   { name: string; icon: BrandIconName | LucideIcon; detail: string; toolkitSlug: string }
 > = {
-  github: {
-    name: "GitHub",
-    icon: "github",
-    toolkitSlug: "github",
-    detail: "Reliez vos dépôts et choisissez ensuite les actions que vous souhaitez autoriser.",
-  },
-  notion: {
-    name: "Notion",
-    icon: "notion",
-    toolkitSlug: "notion",
-    detail: "Reliez votre compte Notion pour préparer l’accès à vos espaces et pages.",
-  },
-  linear: {
-    name: "Linear",
-    icon: Link2,
-    toolkitSlug: "linear",
-    detail: "Reliez votre compte Linear pour préparer l’accès à vos projets et tickets.",
-  },
   "google-docs": {
     name: "Google Docs",
     icon: "google-docs-2026",
@@ -1400,22 +1390,27 @@ interface ComposioConnection {
 interface ComposioToolkitStatus {
   slug: string;
   name: string;
-  description: string;
-  categories: { slug: string; name: string }[];
-  featured: boolean;
   noAuth: boolean;
-  authConfigured: boolean;
   canConnect: boolean;
   connections: ComposioConnection[];
 }
 interface ComposioSnapshot {
   enabled: boolean;
-  catalogMode: "live" | "fallback" | "unconfigured";
-  totalToolkits: number;
   toolkits: ComposioToolkitStatus[];
 }
 
-const MAX_VISIBLE_COMPOSIO_CONNECTORS = 60;
+const CONNECTOR_CATALOG_PAGE_SIZE = 30;
+
+function connectorCatalogPath(search: string, category: string, cursor?: string) {
+  const params = new URLSearchParams({
+    limit: String(CONNECTOR_CATALOG_PAGE_SIZE),
+    sort_by: "alphabetically",
+  });
+  if (search) params.set("search", search);
+  if (category) params.set("category", category);
+  if (cursor) params.set("cursor", cursor);
+  return `/api/connectors/catalog?${params.toString()}`;
+}
 
 function normalizeConnectorSearch(value: string) {
   return value
@@ -1453,9 +1448,62 @@ function ConnectorBrandIcon({ icon, size }: { icon: BrandIconName | LucideIcon; 
   return <Icon size={size} strokeWidth={1.8} color={colors.text} />;
 }
 
+function ConnectorLogo({
+  name,
+  logoUrl,
+  size = 46,
+}: {
+  name: string;
+  logoUrl: string | null;
+  size?: number;
+}) {
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+  const safeLogoUrl = logoUrl && isSafeComposioLogoUrl(logoUrl) ? logoUrl : null;
+  const presentation = connectorLogoPresentation(
+    name,
+    safeLogoUrl,
+    Boolean(safeLogoUrl && failedLogoUrl === safeLogoUrl),
+  );
+  return (
+    <View
+      accessible={false}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: colors.line,
+        backgroundColor: colors.card,
+        alignItems: "center",
+        justifyContent: "center",
+        overflow: "hidden",
+      }}
+    >
+      {presentation.showImage && safeLogoUrl ? (
+        <Image
+          source={{ uri: safeLogoUrl }}
+          resizeMode="contain"
+          style={{ width: size - 14, height: size - 14 }}
+          accessibilityLabel={name}
+          onError={() => setFailedLogoUrl(safeLogoUrl)}
+        />
+      ) : (
+        <Text
+          style={{ fontSize: size * 0.42, fontWeight: "700", color: colors.accentDark }}
+          accessibilityLabel={name}
+        >
+          {presentation.initial}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 export function ConnectionsScreen({ query = "" }: { query?: string }) {
   const { workspace: w, api, refresh, notify, open } = useWorkspace();
+  const layout = useLayout();
   const [selected, setSelected] = useState<string>();
+  const [selectedCatalogItem, setSelectedCatalogItem] = useState<ConnectorCatalogToolkit>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [composio, setComposio] = useState<ComposioSnapshot>();
@@ -1464,7 +1512,51 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
   const [composioBusy, setComposioBusy] = useState("");
   const [composioMessage, setComposioMessage] = useState("");
   const [composioAttempt, setComposioAttempt] = useState(0);
+  const [catalogSearch, setCatalogSearch] = useState(() => query.trim().slice(0, 160));
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [catalogCategories, setCatalogCategories] = useState<ConnectorCategoryOption[]>([]);
+  const [catalogResult, setCatalogResult] = useState<{
+    key: string;
+    page: ConnectorCatalogPage;
+  }>();
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogLoadingMore, setCatalogLoadingMore] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [confirmDisconnect, setConfirmDisconnect] = useState<string>();
+  const catalogRequestKey = JSON.stringify([catalogSearch, categoryFilter]);
+  const catalogRequestKeyRef = useRef(catalogRequestKey);
+  catalogRequestKeyRef.current = catalogRequestKey;
+  useEffect(() => {
+    const timeout = setTimeout(
+      () => setCatalogSearch(query.trim().replace(/\s+/g, " ").slice(0, 160)),
+      350,
+    );
+    return () => clearTimeout(timeout);
+  }, [query]);
+  useEffect(() => {
+    let active = true;
+    setCatalogLoading(true);
+    setCatalogLoadingMore(false);
+    setCatalogError("");
+    setCatalogResult(undefined);
+    void api
+      .request<ConnectorCatalogPage>(connectorCatalogPath(catalogSearch, categoryFilter))
+      .then((page) => {
+        if (!active) return;
+        setCatalogResult({ key: catalogRequestKey, page });
+        setCatalogCategories((current) => mergeConnectorCategories(current, page.items));
+      })
+      .catch((e) => {
+        if (active) setCatalogError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (active) setCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, catalogAttempt, categoryFilter, catalogSearch, catalogRequestKey]);
   useEffect(() => {
     let active = true;
     setComposioLoading(true);
@@ -1499,6 +1591,61 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
         (connection) => connection.enabled && connection.status.toUpperCase() === "ACTIVE",
       ),
     );
+  }
+  function catalogConnectionLabel(toolkit: ConnectorCatalogToolkit) {
+    const status = composioToolkit(toolkit.slug);
+    const activeConnection = status?.connections.find(
+      (connection) => connection.enabled && connection.status.toUpperCase() === "ACTIVE",
+    );
+    if (activeConnection) return "Connecté";
+    if (status?.connections.length) {
+      const connection = status.connections[0];
+      return connection && !connection.enabled
+        ? "Désactivé"
+        : connection
+          ? composioStatusLabel(connection.status)
+          : "État inconnu";
+    }
+    if (composioLoading) return "Vérification…";
+    if (composioError || !composio) return "État indisponible";
+    if (!composio.enabled) return "Composio non configuré";
+    if (!status) return "État indisponible";
+    if (status.canConnect) return "Disponible";
+    if (toolkit.noAuth || status.noAuth) return "Sans compte";
+    return "Non disponible";
+  }
+  async function loadMoreCatalog() {
+    const key = catalogRequestKey;
+    const current = catalogResult;
+    const cursor = current?.key === key ? current.page.nextCursor : null;
+    if (!cursor || catalogLoadingMore) return;
+
+    setCatalogLoadingMore(true);
+    setCatalogError("");
+    try {
+      const nextPage = await api.request<ConnectorCatalogPage>(
+        connectorCatalogPath(catalogSearch, categoryFilter, cursor),
+      );
+      if (catalogRequestKeyRef.current !== key) return;
+      setCatalogResult((result) => {
+        if (!result || result.key !== key) return result;
+        return {
+          key,
+          page: {
+            configured: nextPage.configured,
+            items: mergeConnectorCatalogItems(result.page.items, nextPage.items),
+            nextCursor: nextPage.nextCursor === cursor ? null : nextPage.nextCursor,
+            totalItems: nextPage.totalItems ?? result.page.totalItems,
+          },
+        };
+      });
+      setCatalogCategories((categories) => mergeConnectorCategories(categories, nextPage.items));
+    } catch (e) {
+      if (catalogRequestKeyRef.current === key)
+        setCatalogError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (catalogRequestKeyRef.current === key) setCatalogLoadingMore(false);
+    }
   }
   async function connectComposio(toolkit: string) {
     setComposioBusy(toolkit);
@@ -1618,69 +1765,42 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
       connected: w.connections.some((c) => c.id === "browser" && c.status === "connected"),
       group: "browser",
     },
-    {
-      id: "openbot",
-      name: "OpenBot",
-      icon: Sparkles,
-      color: "#6866A6",
-      tileColor: colors.lavender,
-      connected: false,
-      group: "openbot",
-    },
   ].filter((row) =>
     normalizeConnectorSearch(`${row.name} ${row.group} ${row.searchTerms ?? ""}`).includes(
       normalizedQuery,
     ),
   );
-  const matchingComposioToolkits = (composio?.toolkits ?? [])
-    .filter((toolkit) => {
-      if (!normalizedQuery && !toolkit.featured && toolkit.connections.length === 0) return false;
-      const searchable = normalizeConnectorSearch(
-        [
-          toolkit.name,
-          toolkit.slug.replace(/[_-]+/g, " "),
-          toolkit.description,
-          ...toolkit.categories.flatMap((category) => [category.name, category.slug]),
-        ].join(" "),
-      );
-      return (
-        !normalizedQuery || normalizedQuery.split(/\s+/).every((term) => searchable.includes(term))
-      );
-    })
-    .sort((a, b) => {
-      const nameA = normalizeConnectorSearch(a.name);
-      const nameB = normalizeConnectorSearch(b.name);
-      const rank = (name: string, slug: string) =>
-        !normalizedQuery
-          ? 0
-          : name === normalizedQuery
-            ? 0
-            : name.startsWith(normalizedQuery)
-              ? 1
-              : slug.replace(/[_-]+/g, " ").startsWith(normalizedQuery)
-                ? 2
-                : 3;
-      const rankDifference = rank(nameA, a.slug) - rank(nameB, b.slug);
-      if (rankDifference) return rankDifference;
-      const connectedA = composioConnected(a.slug);
-      const connectedB = composioConnected(b.slug);
-      if (connectedA !== connectedB) return connectedA ? -1 : 1;
-      if (a.featured !== b.featured) return a.featured ? -1 : 1;
-      return nameA.localeCompare(nameB);
-    });
-  const visibleComposioToolkits = matchingComposioToolkits.slice(
-    0,
-    MAX_VISIBLE_COMPOSIO_CONNECTORS,
-  );
+  const catalogPage = catalogResult?.key === catalogRequestKey ? catalogResult.page : undefined;
+  const catalogItems = catalogPage?.items ?? [];
   const selectedToolkitSlug = selected?.startsWith("composio:")
     ? selected.slice("composio:".length)
     : selected
       ? plannedIntegrations[selected]?.toolkitSlug
       : undefined;
   const selectedToolkit = selectedToolkitSlug ? composioToolkit(selectedToolkitSlug) : undefined;
+  const selectedCatalogToolkit = selectedToolkitSlug
+    ? selectedCatalogItem?.slug === selectedToolkitSlug
+      ? selectedCatalogItem
+      : catalogItems.find((toolkit) => toolkit.slug === selectedToolkitSlug)
+    : undefined;
   const selectedIntegration = selectedToolkitSlug
     ? plannedIntegrationByToolkit.get(selectedToolkitSlug)
     : undefined;
+  const selectedConnectionLabel = selectedCatalogToolkit
+    ? catalogConnectionLabel(selectedCatalogToolkit)
+    : selectedToolkit?.connections.some(
+          (connection) => connection.enabled && connection.status.toUpperCase() === "ACTIVE",
+        )
+      ? "Connecté"
+      : composioLoading
+        ? "Vérification…"
+        : composioError
+          ? "État indisponible"
+          : composio?.enabled
+            ? selectedToolkit
+              ? "Non connecté"
+              : "État indisponible"
+            : "Composio non configuré";
   return (
     <View style={{ gap: 22 }}>
       {!selected && composioError ? (
@@ -1708,17 +1828,10 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                 <Pressable
                   key={row.id}
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    row.group === "composio"
-                      ? `Gérer la connexion Composio ${row.name}`
-                      : `Gérer ${row.name}`
-                  }
+                  accessibilityLabel={`Gérer ${row.name}`}
                   onPress={() => {
                     if (row.group === "browser") open({ type: "computer" });
-                    else
-                      setSelected(
-                        row.group === "google" || row.group === "openbot" ? row.group : row.id,
-                      );
+                    else setSelected(row.group === "google" ? row.group : row.id);
                   }}
                   style={[
                     s.row,
@@ -1759,17 +1872,7 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                         color: colors.accentDark,
                       }}
                     >
-                      {row.group === "google"
-                        ? "Connecter"
-                        : row.group === "composio"
-                          ? composioLoading
-                            ? "Chargement…"
-                            : composio?.enabled &&
-                                composioToolkit(plannedIntegrations[row.id]?.toolkitSlug || "")
-                                  ?.canConnect
-                              ? "Connecter"
-                              : "Configurer"
-                          : "Configurer"}
+                      {row.group === "google" ? "Connecter" : "Configurer"}
                     </Text>
                   )}
                 </Pressable>
@@ -1778,109 +1881,238 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
           </View>
         );
       })}
-      {composioLoading ? <LoadingNotice label="Chargement du catalogue Composio…" /> : null}
-      {composio?.enabled ? (
-        <View style={{ gap: 9 }}>
-          <SectionHeading title={normalizedQuery ? "Résultats Composio" : "Connecteurs Composio"} />
-          <Text style={s.small}>
-            {normalizedQuery
-              ? `${matchingComposioToolkits.length} résultat${matchingComposioToolkits.length === 1 ? "" : "s"}${matchingComposioToolkits.length > MAX_VISIBLE_COMPOSIO_CONNECTORS ? ` · ${MAX_VISIBLE_COMPOSIO_CONNECTORS} affichés` : ""}`
-              : `${composio.totalToolkits} services au catalogue · suggestions et connexions existantes`}
-          </Text>
-          {composio.catalogMode === "fallback" ? (
-            <Text style={s.small}>
-              Le catalogue complet Composio est indisponible pour le moment; cette liste de secours
-              est limitée. Réessayez plus tard.
-            </Text>
-          ) : null}
-          <View style={{ paddingHorizontal: 15, borderRadius: 22, backgroundColor: colors.sky }}>
-            {visibleComposioToolkits.map((toolkit, index) => {
-              const integration = plannedIntegrationByToolkit.get(toolkit.slug);
-              const isConnected = composioConnected(toolkit.slug);
-              const categoryNames = toolkit.categories
-                .slice(0, 2)
-                .map((category) => category.name)
-                .filter(Boolean)
-                .join(" · ");
-              return (
-                <Pressable
-                  key={toolkit.slug}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Afficher ${toolkit.name}${isConnected ? ", connecté" : ""}`}
-                  onPress={() => setSelected(`composio:${toolkit.slug}`)}
-                  style={[
-                    s.row,
-                    {
-                      gap: 11,
-                      minHeight: 72,
-                      paddingVertical: 12,
-                      borderBottomWidth: index < visibleComposioToolkits.length - 1 ? 1 : 0,
-                      borderBottomColor: colors.line,
-                    },
-                  ]}
-                >
+      {catalogLoading ? (
+        <View style={{ gap: 12 }} accessibilityLabel="Chargement du catalogue Composio">
+          <LoadingNotice label="Chargement du catalogue Composio…" />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+            {(layout.isPhone
+              ? ["phone-a", "phone-b", "phone-c"]
+              : ["desktop-a", "desktop-b", "desktop-c", "desktop-d", "desktop-e", "desktop-f"]
+            ).map((skeletonKey) => (
+              <View
+                key={`catalog-skeleton-${skeletonKey}`}
+                accessible={false}
+                style={{
+                  width: layout.isPhone ? "100%" : layout.isTablet ? "47%" : "31%",
+                  minHeight: 132,
+                  padding: 14,
+                  justifyContent: "space-between",
+                  borderRadius: 18,
+                  borderWidth: 1,
+                  borderColor: colors.line,
+                  backgroundColor: colors.card,
+                }}
+              >
+                <View style={{ flexDirection: "row", gap: 10 }}>
                   <View
                     style={{
-                      width: 38,
-                      height: 38,
-                      borderRadius: 12,
-                      backgroundColor: colors.card,
-                      alignItems: "center",
-                      justifyContent: "center",
+                      width: 46,
+                      height: 46,
+                      borderRadius: 14,
+                      backgroundColor: colors.disabled,
                     }}
-                  >
-                    <ConnectorBrandIcon icon={integration?.icon ?? Link2} size={22} />
+                  />
+                  <View style={{ flex: 1, gap: 8, paddingTop: 4 }}>
+                    <View
+                      style={{
+                        width: "58%",
+                        height: 12,
+                        borderRadius: 6,
+                        backgroundColor: colors.disabled,
+                      }}
+                    />
+                    <View
+                      style={{
+                        width: "92%",
+                        height: 10,
+                        borderRadius: 6,
+                        backgroundColor: colors.disabled,
+                      }}
+                    />
+                    <View
+                      style={{
+                        width: "72%",
+                        height: 10,
+                        borderRadius: 6,
+                        backgroundColor: colors.disabled,
+                      }}
+                    />
                   </View>
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={[s.text, { fontWeight: "500" }]}>{toolkit.name}</Text>
-                    <Text numberOfLines={2} style={s.small}>
-                      {toolkit.description ||
-                        integration?.detail ||
-                        categoryNames ||
-                        `Toolkit Composio · ${toolkit.slug}`}
-                    </Text>
-                    {categoryNames && toolkit.description ? (
-                      <Text numberOfLines={1} style={s.small}>
-                        {categoryNames}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Chip>
-                    {isConnected
-                      ? "Connecté"
-                      : toolkit.canConnect
-                        ? toolkit.featured
-                          ? "Recommandé"
-                          : "Disponible"
-                        : toolkit.noAuth
-                          ? "Sans compte"
-                          : "Non disponible"}
-                  </Chip>
-                  <ChevronRight size={16} color={colors.muted} />
-                </Pressable>
-              );
-            })}
-            {!visibleComposioToolkits.length ? (
-              <Text style={[s.muted, { paddingVertical: 16 }]}>
-                {normalizedQuery
-                  ? "Aucun connecteur Composio ne correspond à cette recherche."
-                  : "Aucun connecteur recommandé ou déjà relié pour le moment."}
-              </Text>
-            ) : null}
+                </View>
+                <View
+                  style={{
+                    width: "52%",
+                    height: 10,
+                    borderRadius: 6,
+                    backgroundColor: colors.disabled,
+                  }}
+                />
+              </View>
+            ))}
           </View>
-          {!normalizedQuery && composio.totalToolkits > visibleComposioToolkits.length ? (
-            <Text style={s.small}>
-              Recherchez un nom de service pour parcourir les autres toolkits reçus de Composio.
-            </Text>
-          ) : null}
         </View>
-      ) : !composioLoading ? (
+      ) : null}
+      {!catalogLoading && !catalogPage && catalogError ? (
+        <View style={{ gap: 8 }}>
+          <SectionHeading title="Connecteurs Composio" />
+          <Text style={s.muted}>Catalogue Composio indisponible pour le moment.</Text>
+          <ErrorNotice error={catalogError} />
+          <Button small onPress={() => setCatalogAttempt((attempt) => attempt + 1)}>
+            Réessayer de charger le catalogue
+          </Button>
+        </View>
+      ) : null}
+      {!catalogLoading && catalogPage?.configured === false ? (
         <View style={{ gap: 6 }}>
           <SectionHeading title="Connecteurs Composio" />
           <Text style={s.muted}>
-            Composio n’est pas configuré sur le serveur. La découverte et la connexion des services
-            seront disponibles lorsque la clé API serveur sera configurée.
+            Composio n’est pas configuré sur le serveur. Le catalogue sera disponible après la
+            configuration de la clé API côté serveur.
           </Text>
+        </View>
+      ) : null}
+      {catalogPage?.configured ? (
+        <View style={{ gap: 14 }}>
+          <View style={{ gap: 5 }}>
+            <SectionHeading
+              title={normalizedQuery ? "Résultats Composio" : "Connecteurs Composio"}
+            />
+            <Text style={s.small}>
+              {catalogPage.totalItems === null
+                ? `${frenchCount(catalogItems.length, "service", "services")} chargés`
+                : `${frenchCount(catalogPage.totalItems, "service", "services")} au catalogue · ${frenchCount(catalogItems.length, "service", "services")} chargés`}
+            </Text>
+          </View>
+          {catalogCategories.length ? (
+            <View style={{ gap: 7 }}>
+              <Text style={s.small}>Filtrer par catégorie</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+              >
+                <Button
+                  small
+                  primary={!categoryFilter}
+                  selected={!categoryFilter}
+                  accessibilityLabel="Afficher toutes les catégories"
+                  onPress={() => setCategoryFilter("")}
+                >
+                  Toutes
+                </Button>
+                {catalogCategories.map((category) => (
+                  <Button
+                    key={category.id}
+                    small
+                    primary={categoryFilter === category.id}
+                    selected={categoryFilter === category.id}
+                    accessibilityLabel={`Filtrer par catégorie ${category.name}`}
+                    onPress={() => setCategoryFilter(category.id)}
+                  >
+                    {category.name}
+                  </Button>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+          {catalogItems.length ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+              {catalogItems.map((toolkit) => {
+                const categoryNames = (toolkit.categories ?? [])
+                  .map((category) => category.name?.trim() || category.id)
+                  .filter((name): name is string => Boolean(name))
+                  .slice(0, 2)
+                  .join(" · ");
+                const statusLabel = catalogConnectionLabel(toolkit);
+                return (
+                  <Pressable
+                    key={toolkit.slug}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${toolkit.name}, ${statusLabel}. Afficher les détails.`}
+                    accessibilityHint={`Ouvrir les détails de ${toolkit.name}.`}
+                    onPress={() => {
+                      setSelectedCatalogItem(toolkit);
+                      setSelected(`composio:${toolkit.slug}`);
+                    }}
+                    style={({ pressed }) => [
+                      {
+                        width: layout.isPhone ? "100%" : layout.isTablet ? "47%" : "31%",
+                        minHeight: 142,
+                        padding: 14,
+                        justifyContent: "space-between",
+                        gap: 12,
+                        borderRadius: 18,
+                        borderWidth: 1,
+                        borderColor: colors.line,
+                        backgroundColor: colors.card,
+                      },
+                      pressed && { opacity: 0.82 },
+                    ]}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 11 }}>
+                      <ConnectorLogo name={toolkit.name} logoUrl={toolkit.logoUrl} />
+                      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                        <Text numberOfLines={1} style={[s.text, { fontWeight: "600" }]}>
+                          {toolkit.name}
+                        </Text>
+                        <Text numberOfLines={3} style={s.small}>
+                          {toolkit.description || "Aucune description fournie par Composio."}
+                        </Text>
+                      </View>
+                    </View>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <Text numberOfLines={1} style={[s.small, { flex: 1 }]}>
+                        {categoryNames || "Catégorie non renseignée"}
+                      </Text>
+                      <Chip>{statusLabel}</Chip>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : (
+            <Empty
+              icon={Link2}
+              title={catalogSearch || categoryFilter ? "Aucun résultat" : "Catalogue vide"}
+              detail={
+                catalogSearch || categoryFilter
+                  ? "Aucun service Composio ne correspond à ces filtres."
+                  : "Composio n’a renvoyé aucun service dans son catalogue."
+              }
+            >
+              {categoryFilter ? (
+                <Button small onPress={() => setCategoryFilter("")}>
+                  Effacer le filtre de catégorie
+                </Button>
+              ) : null}
+            </Empty>
+          )}
+          {catalogPage.nextCursor && catalogError ? (
+            <View style={{ gap: 8 }}>
+              <Text style={s.small}>Impossible de charger la suite du catalogue.</Text>
+              <ErrorNotice error={catalogError} />
+              <Button small busy={catalogLoadingMore} onPress={() => void loadMoreCatalog()}>
+                Réessayer
+              </Button>
+            </View>
+          ) : null}
+          {catalogPage.nextCursor && !catalogError ? (
+            <Button
+              small
+              busy={catalogLoadingMore}
+              disabled={catalogLoadingMore}
+              onPress={() => void loadMoreCatalog()}
+            >
+              Charger plus de connecteurs
+            </Button>
+          ) : null}
         </View>
       ) : null}
       {selected && (
@@ -1888,20 +2120,22 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
           title={
             selected === "google"
               ? "Google Workspace"
-              : selected === "openbot"
-                ? "OpenBot"
-                : selectedIntegration?.name || selectedToolkit?.name || "Intégration"
+              : selectedCatalogToolkit?.name ||
+                selectedIntegration?.name ||
+                selectedToolkit?.name ||
+                "Intégration"
           }
           subtitle={
             selected === "google"
               ? google?.account || "Gmail · Agenda · Docs · Drive · Sheets · Slides"
-              : selected === "openbot"
-                ? "Un ordinateur pour votre assistant"
-                : selectedToolkit
-                  ? "Connexion de compte · Composio"
-                  : "Intégration"
+              : selectedToolkitSlug
+                ? "Catalogue Composio · connexion de compte"
+                : "Intégration"
           }
-          onClose={() => setSelected(undefined)}
+          onClose={() => {
+            setSelected(undefined);
+            setSelectedCatalogItem(undefined);
+          }}
         >
           {selected === "google" ? (
             <View style={{ gap: 20 }}>
@@ -2146,69 +2380,67 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                 </Button>
               </View>
             </View>
-          ) : selected === "openbot" ? (
-            <View style={{ gap: 14 }}>
-              <Text style={s.text}>
-                L’adaptateur OpenBot est disponible dans ce projet libre. Le service OpenBot en
-                ligne n’est pas encore configuré.
-              </Text>
-              <Text style={s.muted}>
-                Votre ordinateur utilise actuellement le moteur Chromium persistant d’Alineo.
-                L’intégration OpenBot enrichira le moteur d’exécution sans changer cette interface.
-              </Text>
-            </View>
-          ) : selectedToolkit ? (
+          ) : selectedCatalogToolkit || selectedToolkit ? (
             <View style={{ gap: 14 }}>
               <View style={[s.row, { gap: 11 }]}>
-                <View
-                  style={{
-                    width: 42,
-                    height: 42,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: 13,
-                    backgroundColor: colors.sky,
-                  }}
-                >
-                  <ConnectorBrandIcon icon={selectedIntegration?.icon ?? Link2} size={25} />
-                </View>
-                <Chip>
-                  {selectedToolkit?.connections.some(
-                    (connection) =>
-                      connection.enabled && connection.status.toUpperCase() === "ACTIVE",
-                  )
-                    ? "Compte connecté"
-                    : "Composio Connect"}
-                </Chip>
+                {selectedCatalogToolkit ? (
+                  <ConnectorLogo
+                    name={selectedCatalogToolkit.name}
+                    logoUrl={selectedCatalogToolkit.logoUrl}
+                    size={42}
+                  />
+                ) : (
+                  <View
+                    style={{
+                      width: 42,
+                      height: 42,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderRadius: 13,
+                      backgroundColor: colors.sky,
+                    }}
+                  >
+                    <ConnectorBrandIcon icon={selectedIntegration?.icon ?? Link2} size={25} />
+                  </View>
+                )}
+                <Chip>{selectedConnectionLabel}</Chip>
               </View>
               <Text style={s.muted}>
-                {selectedToolkit.description ||
+                {selectedCatalogToolkit?.description ||
                   selectedIntegration?.detail ||
-                  `Reliez ${selectedToolkit.name} avec Composio pour ajouter ce service à votre espace.`}
+                  "Aucune description fournie par Composio."}
               </Text>
               <Text style={s.small}>
-                L’assistant peut lire les données de ce compte avec des outils Composio en lecture
-                seule. Les modifications Composio restent désactivées; les actions Google prises en
-                charge passent par la revue et l’approbation Alineo.
+                Alineo n’indique « connecté » que lorsqu’un compte actif existe pour cet
+                utilisateur. Les outils Composio restent limités à la lecture seule; les actions
+                d’écriture sont soumises à la revue et à l’approbation Alineo.
               </Text>
               <ErrorNotice error={composioError} />
               {composioMessage ? <Text style={s.small}>{composioMessage}</Text> : null}
-              {composioLoading ? <LoadingNotice label="Chargement de l’état Composio…" /> : null}
-              {!composioLoading && !composio?.enabled ? (
+              {composioLoading ? (
+                <LoadingNotice label="Chargement de l’état de connexion Composio…" />
+              ) : null}
+              {!composioLoading && composio && !composio.enabled ? (
+                <Text style={s.muted}>Composio n’est pas configuré sur le serveur.</Text>
+              ) : null}
+              {!composioLoading && composio?.enabled && !selectedToolkit ? (
                 <Text style={s.muted}>
-                  Composio n’est pas configuré sur le serveur. Un administrateur doit définir la clé
-                  API; une auth-config serveur ne sera requise que si Composio ne gère pas
-                  l’authentification de ce toolkit.
+                  L’état de connexion de ce service est indisponible pour le moment.
                 </Text>
               ) : null}
-              {composio?.enabled && !selectedToolkit.canConnect ? (
+              {composio?.enabled && selectedToolkit && !selectedToolkit.canConnect ? (
                 <Text style={s.muted}>
-                  {selectedToolkit.noAuth
-                    ? `${selectedToolkit.name} ne nécessite pas de compte à connecter; Alineo n’ouvre pas de flux Composio pour ce toolkit.`
-                    : `Aucune méthode d’authentification gérée n’est disponible pour ${selectedToolkit.name}. Configurez un auth-config serveur si votre projet Composio en fournit un.`}
+                  {selectedCatalogToolkit?.noAuth === true || selectedToolkit.noAuth
+                    ? `${selectedCatalogToolkit?.name || selectedToolkit.name} ne nécessite pas de compte à connecter.`
+                    : `Aucune méthode d’authentification n’est disponible pour ${selectedCatalogToolkit?.name || selectedToolkit.name}.`}
                 </Text>
               ) : null}
-              <SettingsLine label="Toolkit Composio" value={selectedToolkit.slug} />
+              <SettingsLine
+                label="Toolkit Composio"
+                value={
+                  selectedCatalogToolkit?.slug || selectedToolkit?.slug || selectedToolkitSlug || ""
+                }
+              />
               {selectedToolkit?.connections.map((connection) => (
                 <View
                   key={connection.id}
@@ -2270,17 +2502,17 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                   </View>
                 </View>
               ))}
-              {composio?.enabled && selectedToolkit.canConnect ? (
+              {composio?.enabled && selectedToolkit?.canConnect && selectedToolkitSlug ? (
                 <Button
                   primary
                   icon={Link2}
-                  busy={composioBusy === selectedToolkit.slug}
+                  busy={composioBusy === selectedToolkitSlug}
                   disabled={Boolean(composioBusy)}
-                  onPress={() => void connectComposio(selectedToolkit.slug)}
+                  onPress={() => void connectComposio(selectedToolkitSlug)}
                 >
                   {selectedToolkit.connections.length
-                    ? `Ajouter un compte ${selectedIntegration?.name ?? selectedToolkit.name}`
-                    : `Connecter ${selectedIntegration?.name ?? selectedToolkit.name}`}
+                    ? `Ajouter un compte ${selectedIntegration?.name ?? selectedCatalogToolkit?.name ?? selectedToolkit.name}`
+                    : `Connecter ${selectedIntegration?.name ?? selectedCatalogToolkit?.name ?? selectedToolkit.name}`}
                 </Button>
               ) : null}
               {composioError ? (

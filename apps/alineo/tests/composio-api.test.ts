@@ -25,6 +25,39 @@ const authToolkit = new Map([
 const linkCalls: Array<{ userId: string; authConfigId: string }> = [];
 const authorizeCalls: Array<{ userId: string; toolkitSlug: string }> = [];
 const catalogCalls: unknown[] = [];
+const catalogApiCalls: Array<{ url: URL; apiKey: string | null }> = [];
+const composioCatalogFetch: typeof fetch = async (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  const apiKey = new Headers(init?.headers).get("x-api-key");
+  catalogApiCalls.push({ url, apiKey });
+  assert.equal(apiKey, "synthetic-composio-key-not-a-real-credential");
+  const secondPage = url.searchParams.has("cursor");
+  const items = secondPage
+    ? [{ slug: "notion", name: "Notion", meta: { description: "Knowledge spaces" } }]
+    : [
+        {
+          slug: "github",
+          name: "GitHub",
+          auth_schemes: ["OAUTH2"],
+          composio_managed_auth_schemes: ["OAUTH2"],
+          no_auth: false,
+          meta: {
+            description: "Repositories and code hosting.",
+            logo: "https://assets.composio.dev/logos/github.png",
+            app_url: "https://github.com",
+            categories: [{ id: "developer-tools", name: "Developer tools" }],
+          },
+        },
+      ];
+  return new Response(
+    JSON.stringify({
+      items,
+      next_cursor: secondPage ? null : "catalog-cursor-page-2",
+      total_items: 2,
+    }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+};
 const toolkitFixtures = [
   {
     name: "GitHub",
@@ -185,6 +218,7 @@ before(async () => {
   accountOwners.set(account.id, composioUserId(owner));
   server = await createApp(db, config, {
     composioFactory: (() => fakeComposio) as unknown as ComposioClientFactory,
+    composioCatalogFetch,
   });
   const session = await server.app.request("/api/session", {
     method: "POST",
@@ -230,6 +264,72 @@ test("Composio connector status requires authentication and exposes no credentia
   assert.equal(publicWeather.canConnect, false);
   assert.equal(JSON.stringify(body).includes("must-never-leave-the-server"), false);
   assert.equal(JSON.stringify(body).includes("also-private"), false);
+});
+
+test("dynamic Composio catalog route is authenticated, filtered, normalized and cursor-paginated", async () => {
+  const previousCalls = catalogApiCalls.length;
+  assert.equal((await server.app.request("/api/connectors/catalog?limit=1")).status, 401);
+  assert.equal(catalogApiCalls.length, previousCalls);
+
+  const first = await server.app.request(
+    "/api/connectors/catalog?search=GitHub&category=developer-tools&limit=1&sort_by=usage",
+    { headers: headers() },
+  );
+  assert.equal(first.status, 200, await first.clone().text());
+  const firstPage = await first.json();
+  assert.equal(firstPage.configured, true);
+  assert.deepEqual(firstPage.items[0], {
+    slug: "github",
+    name: "GitHub",
+    description: "Repositories and code hosting.",
+    logoUrl: "https://assets.composio.dev/logos/github.png",
+    appUrl: "https://github.com/",
+    categories: [{ id: "developer-tools", name: "Developer tools" }],
+    authSchemes: ["OAUTH2"],
+    noAuth: false,
+    managedAuth: true,
+  });
+  assert.equal(firstPage.nextCursor, "catalog-cursor-page-2");
+  assert.equal(firstPage.totalItems, 2);
+  assert.equal(JSON.stringify(firstPage).includes("synthetic-composio-key"), false);
+
+  const second = await server.app.request(
+    `/api/connectors/catalog?search=GitHub&category=developer-tools&limit=1&sort_by=usage&cursor=${encodeURIComponent(firstPage.nextCursor)}`,
+    { headers: headers() },
+  );
+  assert.equal(second.status, 200, await second.clone().text());
+  const secondPage = await second.json();
+  assert.equal(secondPage.items[0]?.slug, "notion");
+  assert.equal(secondPage.nextCursor, null);
+  assert.equal(catalogApiCalls.length - previousCalls, 2);
+  assert.equal(catalogApiCalls[previousCalls]?.url.searchParams.get("search"), "GitHub");
+  assert.equal(catalogApiCalls[previousCalls]?.url.searchParams.get("category"), "developer-tools");
+  assert.equal(catalogApiCalls[previousCalls]?.url.searchParams.get("limit"), "1");
+  assert.equal(catalogApiCalls[previousCalls]?.url.searchParams.get("sort_by"), "usage");
+  assert.equal(
+    catalogApiCalls[previousCalls + 1]?.url.searchParams.get("cursor"),
+    "catalog-cursor-page-2",
+  );
+  assert.ok(
+    catalogApiCalls
+      .slice(previousCalls)
+      .every(
+        (call) =>
+          call.url.origin === "https://backend.composio.dev" &&
+          call.url.pathname === "/api/v3.1/toolkits" &&
+          call.apiKey === "synthetic-composio-key-not-a-real-credential",
+      ),
+  );
+
+  const invalidLimit = await server.app.request("/api/connectors/catalog?limit=1000", {
+    headers: headers(),
+  });
+  assert.equal(invalidLimit.status, 422);
+  const invalidCursor = await server.app.request("/api/connectors/catalog?cursor=bad%0Acursor", {
+    headers: headers(),
+  });
+  assert.equal(invalidCursor.status, 422);
+  assert.equal(catalogApiCalls.length - previousCalls, 2);
 });
 
 test("Composio Connect links only matching configured toolkits to a hashed Alineo user", async () => {

@@ -7,13 +7,19 @@ config.server.enhanceMiddleware = (metroMiddleware) => (req, res, next) => {
   const pathname = req.url?.split("?", 1)[0] ?? "";
   if (pathname !== "/api" && !pathname.startsWith("/api/")) return metroMiddleware(req, res, next);
 
+  // Expo validates the browser's preview origin before this middleware. Normalize it only
+  // on this trusted API proxy so the server's strict localhost dev allowlist accepts it.
   const proxy = http.request(
     {
       hostname: "127.0.0.1",
       port: 8787,
       path: req.url,
       method: req.method,
-      headers: { ...req.headers, host: "127.0.0.1:8787" },
+      headers: {
+        ...req.headers,
+        host: "127.0.0.1:8787",
+        ...(req.headers.origin ? { origin: "http://localhost:8081" } : {}),
+      },
     },
     (upstream) => {
       res.writeHead(upstream.statusCode ?? 502, upstream.headers);
