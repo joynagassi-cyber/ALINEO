@@ -11,8 +11,10 @@ test("Supabase migrations apply cleanly when pgvector is preinstalled in extensi
     await db.exec(`
       CREATE ROLE anon;
       CREATE ROLE authenticated;
+      CREATE ROLE service_role;
       CREATE SCHEMA IF NOT EXISTS extensions;
       CREATE EXTENSION vector SCHEMA extensions;
+      GRANT USAGE ON SCHEMA public, extensions TO anon, authenticated, service_role;
       CREATE SCHEMA IF NOT EXISTS storage;
       CREATE TABLE storage.buckets (
         id text PRIMARY KEY,
@@ -56,6 +58,28 @@ test("Supabase migrations apply cleanly when pgvector is preinstalled in extensi
     );
     assert.equal(Number(grants.rows[0]?.count), 0);
 
+    // Verify effective EXECUTE privileges on match_kb_chunks for anon and authenticated.
+    const fnPrivs = await db.query<{ role_name: string; can_execute: boolean }>(
+      `SELECT role_name,
+              has_function_privilege(
+                role_name,
+                'public.match_kb_chunks(extensions.vector, integer, text, text)',
+                'EXECUTE'
+              ) AS can_execute
+         FROM unnest(ARRAY['anon', 'authenticated']) AS role_name
+        ORDER BY role_name`,
+    );
+    assert.deepEqual(fnPrivs.rows, [
+      { role_name: "anon", can_execute: false },
+      { role_name: "authenticated", can_execute: false },
+    ]);
+
+    // Verify service_role can be granted access and owner/service_role execution works.
+    await db.exec(`
+      GRANT SELECT, INSERT ON TABLE public.kb_chunks TO service_role;
+      GRANT EXECUTE ON FUNCTION public.match_kb_chunks(extensions.vector, integer, text, text) TO service_role;
+    `);
+
     const vec = `[${Array.from({ length: 384 }, (_, i) => (i === 0 ? 1 : 0)).join(",")}]`;
     await db.query(
       `INSERT INTO public.kb_chunks (id, content, metadata, embedding)
@@ -69,6 +93,27 @@ test("Supabase migrations apply cleanly when pgvector is preinstalled in extensi
     assert.equal(match.rows.length, 1);
     assert.equal(match.rows[0]?.id, "c1");
     assert.ok(Math.abs((match.rows[0]?.similarity ?? 0) - 1) < 1e-6);
+
+    // Verify runtime RPC calls as anon and authenticated are rejected with 42501.
+    for (const role of ["anon", "authenticated"] as const) {
+      await db.exec(`SET ROLE ${role}`);
+      try {
+        await assert.rejects(
+          () =>
+            db.query(
+              `SELECT id FROM public.match_kb_chunks($1::extensions.vector, 5, 'fr', 'd1')`,
+              [vec],
+            ),
+          (error: unknown) => {
+            const code = (error as { code?: string })?.code;
+            assert.equal(code, "42501", `Expected 42501 for role ${role}, got ${String(code)}`);
+            return true;
+          },
+        );
+      } finally {
+        await db.exec("RESET ROLE");
+      }
+    }
   } finally {
     await db.close();
   }
