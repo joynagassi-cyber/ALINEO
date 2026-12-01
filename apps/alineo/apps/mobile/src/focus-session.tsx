@@ -12,7 +12,13 @@ import {
 } from "react";
 import { AppState, Platform } from "react-native";
 import type { FocusWorkspace } from "../../../packages/domain/src/focus";
-import { loadFocusTimerState, saveFocusTimerState } from "./focus-storage";
+import {
+  discardLegacyFocusTimerState,
+  hasLegacyFocusTimerState,
+  importLegacyFocusTimerState,
+  loadFocusTimerState,
+  saveFocusTimerState,
+} from "./focus-storage";
 import {
   focusSyncFingerprint,
   mergeRemoteFocusWorkspace,
@@ -39,6 +45,9 @@ interface FocusTimerContextValue {
   notice: string;
   setNotice: Dispatch<SetStateAction<string>>;
   storageWarning: string;
+  hasLegacyData: boolean;
+  importLegacyData: () => Promise<void>;
+  dismissLegacyData: () => Promise<void>;
   widgetDetached: boolean;
   popupWidgetOpen: boolean;
   toggleTimer: () => void;
@@ -68,6 +77,7 @@ export function FocusTimerProvider({
   const [syncRetryTick, setSyncRetryTick] = useState(0);
   const [notice, setNotice] = useState("");
   const [storageWarning, setStorageWarning] = useState("");
+  const [hasLegacyData, setHasLegacyData] = useState(false);
   const [widgetDetached, setWidgetDetached] = useState(false);
   const [popupWidgetOpen, setPopupWidgetOpen] = useState(false);
   const popupRef = useRef<Window | null>(null);
@@ -75,7 +85,33 @@ export function FocusTimerProvider({
   const localDirtyRef = useRef(false);
   const syncPendingRef = useRef(false);
   const retryAttemptsRef = useRef(0);
+  const putRetryAttemptsRef = useRef(0);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    let active = true;
+    void hasLegacyFocusTimerState().then((exists) => {
+      if (active) setHasLegacyData(exists);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const importLegacyData = useCallback(async () => {
+    const imported = await importLegacyFocusTimerState(ownerScope);
+    if (imported) {
+      localDirtyRef.current = true;
+      setFocusState((current) => mergeStoredFocusState(current, imported));
+      setNotice("Historique local précédent importé dans cet espace.");
+    }
+    setHasLegacyData(false);
+  }, [ownerScope]);
+
+  const dismissLegacyData = useCallback(async () => {
+    await discardLegacyFocusTimerState();
+    setHasLegacyData(false);
+  }, []);
 
   const setFocus = useCallback<Dispatch<SetStateAction<FocusTimerState>>>((updater) => {
     localDirtyRef.current = true;
@@ -164,23 +200,39 @@ export function FocusTimerProvider({
     if (!hydrated || !remoteLoaded) return;
     if (syncedFingerprint === lastSyncedFingerprintRef.current && !syncPendingRef.current) return;
     syncPendingRef.current = true;
+    let active = true;
+    let putBackoffTimer: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
       saveQueueRef.current = saveQueueRef.current
         .catch(() => undefined)
         .then(async () => {
           try {
             const saved = await api.request<FocusWorkspace>("/api/focus", syncedPayload, "PUT");
+            if (!active) return;
             lastSyncedFingerprintRef.current = focusSyncFingerprint(saved);
             syncPendingRef.current = false;
+            putRetryAttemptsRef.current = 0;
+            setStorageWarning("");
             setFocusState((current) =>
               mergeRemoteFocusWorkspace(current, saved, { hasLocalEdits: true }),
             );
           } catch {
+            if (!active) return;
             syncPendingRef.current = true;
+            putRetryAttemptsRef.current = Math.min(putRetryAttemptsRef.current + 1, 5);
+            setStorageWarning("Synchronisation Focus en attente : nouvelle tentative automatique…");
+            const delayMs = Math.min(30_000, 2_000 * 2 ** (putRetryAttemptsRef.current - 1));
+            putBackoffTimer = setTimeout(() => {
+              if (active) setSyncRetryTick((tick) => tick + 1);
+            }, delayMs);
           }
         });
     }, 800);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      if (putBackoffTimer) clearTimeout(putBackoffTimer);
+    };
   }, [api, hydrated, remoteLoaded, syncedFingerprint, syncedPayload, syncRetryTick]);
 
   useEffect(() => {
@@ -311,6 +363,9 @@ export function FocusTimerProvider({
       notice,
       setNotice,
       storageWarning,
+      hasLegacyData,
+      importLegacyData,
+      dismissLegacyData,
       widgetDetached,
       popupWidgetOpen,
       toggleTimer,
@@ -323,6 +378,9 @@ export function FocusTimerProvider({
       hydrated,
       notice,
       storageWarning,
+      hasLegacyData,
+      importLegacyData,
+      dismissLegacyData,
       widgetDetached,
       popupWidgetOpen,
       toggleTimer,

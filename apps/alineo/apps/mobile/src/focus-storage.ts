@@ -81,7 +81,7 @@ export async function hasLegacyFocusTimerState(): Promise<boolean> {
   }
 }
 
-/** Explicitly imports legacy Focus data into the chosen account scope and removes the legacy key. */
+/** Explicitly imports legacy Focus data into the chosen account scope by merging (never overwriting), then removes the legacy key. */
 export async function importLegacyFocusTimerState(
   scope: string,
 ): Promise<FocusTimerState | undefined> {
@@ -96,10 +96,30 @@ export async function importLegacyFocusTimerState(
       }
     }
     if (!raw) return undefined;
-    const restored = normalizeFocusTimerState(JSON.parse(raw) as unknown);
-    await saveFocusTimerState(restored, scope);
+    const legacy = normalizeFocusTimerState(JSON.parse(raw) as unknown);
+    const existing = await loadFocusTimerState(scope);
+    const mergedHistoryMap = new Map<string, FocusTimerState["history"][number]>();
+    for (const session of [...(existing?.history ?? []), ...legacy.history]) {
+      if (session.id && !mergedHistoryMap.has(session.id))
+        mergedHistoryMap.set(session.id, session);
+    }
+    const mergedHistory = [...mergedHistoryMap.values()]
+      .sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
+      .slice(-40);
+    const merged: FocusTimerState = existing
+      ? {
+          ...existing,
+          completedPomodoros: Math.max(
+            existing.completedPomodoros,
+            legacy.completedPomodoros,
+            mergedHistory.filter((session) => session.mode === "pomodoro").length,
+          ),
+          history: mergedHistory,
+        }
+      : { ...legacy, history: mergedHistory };
+    await saveFocusTimerState(merged, scope);
     await discardLegacyFocusTimerState();
-    return restored;
+    return merged;
   } catch {
     return undefined;
   }
