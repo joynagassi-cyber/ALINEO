@@ -2,13 +2,13 @@
 
 Alineo uses the CopilotKit SDK's existing telemetry transport; there is no
 separate PostHog SDK or PostHog key in this application. This telemetry is
-separate from model, Google, browser, or other user-data integrations. The
-local `sample` runtime can emit CopilotKit lifecycle/request telemetry by
-default (the server sets a sample rate of `1`) even though it needs no
-Intelligence key, model/provider, or Google account. Runtime events are tagged
-with `accessibility_title: "Alineo"`; this is not evidence that a live data
-connector or multi-user identity is configured. The `COPILOTKIT_TELEMETRY_DISABLED`
-and `DO_NOT_TRACK` opt-outs below apply in sample mode too.
+separate from model, Google, browser, or other user-data integrations. Runtime
+telemetry is **disabled by default** in both `sample` and `live` modes, before
+the SDK is imported. It remains off even though the SDK sample rate defaults to
+`1`; an operator must explicitly set `COPILOTKIT_TELEMETRY_DISABLED=false` to
+opt in. Runtime events are tagged with `accessibility_title: "Alineo"`; this is
+not evidence that a live data connector or multi-user identity is configured.
+The `DO_NOT_TRACK` opt-out remains authoritative in sample mode too.
 
 ## Optional account attribution with CopilotKit Intelligence
 
@@ -36,20 +36,22 @@ variables. An API key alone does not give runtime telemetry a resolvable identit
 If the CLI reports an identity provisioning failure, resolve that failure and
 run project selection again before claiming account attribution works.
 
-The Render Blueprint prompts for both values. For an existing Render service,
-add `CPK_TELEMETRY_ID` in the API service's Environment settings and redeploy the
-tracking commit; adding it to the Blueprint does not populate an existing service.
+The Render Blueprint sets `COPILOTKIT_TELEMETRY_DISABLED=true` and does not
+request `CPK_TELEMETRY_ID`. For an existing service, telemetry remains off unless
+you explicitly set `COPILOTKIT_TELEMETRY_DISABLED=false`. Only if you also want
+account attribution, add the CLI-issued `CPK_TELEMETRY_ID` to the API service's
+server environment. Editing the Blueprint alone does not update an existing
+Render service.
 
-The SDK sends existing runtime events to
+After explicit opt-in, the SDK sends its existing runtime events to
 `https://telemetry.copilotkit.ai/ingest`. Alineo adds
 `accessibility_title: "Alineo"` and defaults
-`COPILOTKIT_TELEMETRY_SAMPLE_RATE` to `1` so setup and usage events are not
-randomly sampled away. It respects an explicit sampling override.
-
-Remove old deployment settings that disable telemetry if tracking is desired.
-To opt out, set either `COPILOTKIT_TELEMETRY_DISABLED=true` or `DO_NOT_TRACK=1`
-and restart the API. Both variables accept `true` or `1`. The isolated demo
-and automated test fixtures disable telemetry.
+`COPILOTKIT_TELEMETRY_SAMPLE_RATE` to `1`; an explicit sampling override is
+respected. To opt in, set `COPILOTKIT_TELEMETRY_DISABLED=false` in the server
+environment and restart the API. `DO_NOT_TRACK=true` or `DO_NOT_TRACK=1` still
+forces telemetry off. To opt out explicitly, set
+`COPILOTKIT_TELEMETRY_DISABLED=true` or `DO_NOT_TRACK=1`. The isolated demo and
+automated test fixtures disable telemetry.
 
 ## What the events measure
 

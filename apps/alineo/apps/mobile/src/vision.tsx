@@ -13,18 +13,20 @@ import {
   Wind,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Linking, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
 import type {
   VisionRoutine,
   VisionRoutineKind,
   VisionWorkspace,
 } from "../../../packages/domain/src";
+import { useContextPanel } from "./context-panel";
 import { loadFocusTimerState, saveFocusTimerState } from "./focus-storage";
 import {
   createFocusTimerState,
   normalizeFocusTimerState,
   prepareFocusSession,
 } from "./focus-timer";
+import { useLayout } from "./layout";
 import {
   Button,
   Card,
@@ -275,6 +277,7 @@ function RoutineCard({
   onToggleActive,
   onDelete,
   onStart,
+  onSelect,
 }: {
   routine: VisionRoutine;
   complete: boolean;
@@ -284,6 +287,7 @@ function RoutineCard({
   onToggleActive: () => void;
   onDelete: () => void;
   onStart: () => void;
+  onSelect?: () => void;
 }) {
   return (
     <Card style={{ padding: 16, gap: 12, opacity: routine.active ? 1 : 0.72 }}>
@@ -316,6 +320,11 @@ function RoutineCard({
         </View>
       </View>
       <View style={[s.row, { gap: 7, flexWrap: "wrap" }]}>
+        {onSelect && (
+          <Button small onPress={onSelect}>
+            Détails
+          </Button>
+        )}
         <Button
           primary={!complete}
           selected={complete}
@@ -344,7 +353,11 @@ function RoutineCard({
 
 export function VisionScreen() {
   const { api, navigate, notify } = useWorkspace();
-  const compact = useWindowDimensions().width < 680;
+  const layout = useLayout();
+  const compact = layout.isPhone;
+  const desktop = layout.hasContextPanel;
+  const sideBySide = desktop && layout.width >= 1280;
+  const { register } = useContextPanel();
   const [vision, setVision] = useState<VisionWorkspace | null>(null);
   const visionRef = useRef<VisionWorkspace | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
@@ -357,6 +370,7 @@ export function VisionScreen() {
   const [saveError, setSaveError] = useState("");
   const [now, setNow] = useState(() => new Date());
   const [editor, setEditor] = useState<Partial<VisionRoutine> | null>(null);
+  const [selectedRoutineId, setSelectedRoutineId] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState<VisionRoutine | null>(null);
   const [timerError, setTimerError] = useState("");
   const [notificationSync, setNotificationSync] = useState<VisionNotificationSyncResult | null>(
@@ -447,6 +461,42 @@ export function VisionScreen() {
   const remindersConfigured = routines.some(
     (routine) => routine.active && routine.reminderTime && routine.daysOfWeek.length > 0,
   );
+  const selectedRoutine = routines.find((routine) => routine.id === selectedRoutineId);
+  useEffect(() => {
+    if (!desktop) return;
+    const complete = selectedRoutine
+      ? Boolean(
+          vision && completionForDay(vision.completions, selectedRoutine.id, localDayStamp(now)),
+        )
+      : false;
+    const content = selectedRoutine ? (
+      <View style={{ gap: 12 }}>
+        <View style={{ gap: 4 }}>
+          <Text style={s.label}>{visionKindLabels[selectedRoutine.kind]}</Text>
+          <Text style={s.heading}>{selectedRoutine.title}</Text>
+        </View>
+        <Text style={s.muted}>{routineDays(selectedRoutine)}</Text>
+        <View style={[s.row, { gap: 7, flexWrap: "wrap" }]}>
+          <Chip tint={selectedRoutine.active ? colors.green : colors.disabled}>
+            {selectedRoutine.active ? "Active" : "En pause"}
+          </Chip>
+          <Chip>{formatDuration(selectedRoutine.durationMinutes)}</Chip>
+          <Chip>{formatReminder(selectedRoutine.reminderTime)}</Chip>
+          <Chip tint={complete ? colors.green : undefined}>
+            {complete ? "Accomplie aujourd’hui" : "Pas encore validée aujourd’hui"}
+          </Chip>
+        </View>
+        <Button onPress={() => setEditor(selectedRoutine)}>Modifier cette pratique</Button>
+      </View>
+    ) : (
+      <Text style={s.muted}>Sélectionnez une pratique pour consulter ses détails ici.</Text>
+    );
+    return register(
+      selectedRoutine ? `vision-routine:${selectedRoutine.id}` : "vision-details",
+      selectedRoutine ? `Pratique · ${selectedRoutine.title}` : "Vision · Détails",
+      content,
+    );
+  }, [desktop, now, register, selectedRoutine, vision]);
 
   function toggleComplete(routine: VisionRoutine) {
     const current = visionRef.current;
@@ -655,209 +705,229 @@ export function VisionScreen() {
         </Card>
       ) : (
         <>
-          <Card style={{ gap: 12 }}>
-            <View style={[s.between, { gap: 12, flexWrap: "wrap" }]}>
-              <View style={{ gap: 4 }}>
-                <SectionHeading title="Aujourd’hui" />
-                <Text style={s.muted}>
-                  {now.toLocaleDateString("fr-FR", {
-                    weekday: "long",
-                    day: "numeric",
-                    month: "long",
-                  })}
-                </Text>
-              </View>
-              {today?.progress !== null && today?.progress !== undefined && (
-                <Chip tint={colors.green}>
-                  {today.completed.length} / {today.routines.length} choisie
-                  {today.routines.length === 1 ? "" : "s"}
-                </Chip>
-              )}
-            </View>
-            {today?.routines.length ? (
-              <View style={{ gap: 8 }}>
-                {today.routines.map((routine) => {
-                  const complete = today.completed.some((item) => item.id === routine.id);
-                  return (
-                    <Pressable
-                      key={routine.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${complete ? "Annuler" : "Marquer accomplie"} : ${routine.title}`}
-                      accessibilityState={{ selected: complete }}
-                      onPress={() => toggleComplete(routine)}
-                      style={({ pressed }) => [
-                        s.row,
-                        {
-                          minHeight: 52,
-                          padding: 10,
-                          gap: 10,
-                          borderRadius: 14,
-                          backgroundColor: complete ? colors.green : colors.raised,
-                          opacity: pressed ? 0.8 : 1,
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[s.iconBox, { width: 30, height: 30, backgroundColor: colors.card }]}
-                      >
-                        {complete ? (
-                          <Check size={16} color={colors.accentDark} />
-                        ) : (
-                          <AlarmClock size={16} color={colors.muted} />
-                        )}
-                      </View>
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[s.text, { fontWeight: "600" }]}>{routine.title}</Text>
-                        <Text style={s.small}>
-                          {formatDuration(routine.durationMinutes)} ·{" "}
-                          {formatReminder(routine.reminderTime)}
-                        </Text>
-                      </View>
-                      <Text
-                        style={[s.small, { color: complete ? colors.accentDark : colors.muted }]}
-                      >
-                        {complete ? "Accomplie" : "À votre rythme"}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : (
-              <Empty
-                icon={Heart}
-                title="Aucun temps n’est planifié aujourd’hui"
-                detail="Ajoutez une pratique et choisissez vous-même les jours où vous souhaitez la retrouver."
-              >
-                <Button
-                  small
-                  primary
-                  icon={Plus}
-                  onPress={() => setEditor({ kind: "prayer", durationMinutes: 25 })}
-                >
-                  Ajouter un temps de prière
-                </Button>
-              </Empty>
-            )}
-          </Card>
-
-          <Card style={{ gap: 12 }}>
-            <SectionHeading title="Cette semaine" />
-            <View style={[s.row, { gap: 7, flexWrap: "wrap" }]}>
-              {week.map((day) => (
-                <View
-                  key={day.date}
-                  accessibilityLabel={`${day.label} ${day.scheduled ? `${day.completed} sur ${day.scheduled} pratiques choisies accomplies` : "aucune pratique planifiée"}`}
-                  style={{
-                    flex: 1,
-                    minWidth: 58,
-                    alignItems: "center",
-                    gap: 5,
-                    padding: 9,
-                    borderRadius: 14,
-                    backgroundColor: day.isToday ? colors.green : colors.raised,
-                    borderWidth: day.isToday ? 1 : 0,
-                    borderColor: colors.accentDark,
-                  }}
-                >
-                  <Text style={s.small}>{day.short}</Text>
-                  <Text style={[s.text, { fontWeight: "700" }]}>
-                    {day.scheduled ? `${day.completed}/${day.scheduled}` : "—"}
+          <View
+            style={{
+              flexDirection: sideBySide ? "row" : "column",
+              gap: sideBySide ? 16 : compact ? 16 : 22,
+              alignItems: "flex-start",
+            }}
+          >
+            <Card style={{ gap: 12, minWidth: 0, flex: sideBySide ? 1 : undefined }}>
+              <View style={[s.between, { gap: 12, flexWrap: "wrap" }]}>
+                <View style={{ gap: 4 }}>
+                  <SectionHeading title="Aujourd’hui" />
+                  <Text style={s.muted}>
+                    {now.toLocaleDateString("fr-FR", {
+                      weekday: "long",
+                      day: "numeric",
+                      month: "long",
+                    })}
                   </Text>
-                  <Text style={s.small}>{day.date.slice(-2)}</Text>
                 </View>
-              ))}
-            </View>
-            <Text style={s.small}>
-              Le suivi reflète uniquement les validations que vous avez enregistrées. Pas de série,
-              score de foi ni rappel système activé.
-            </Text>
-          </Card>
-
-          <View style={{ gap: 12 }}>
-            <View style={[s.between, { gap: 10, flexWrap: "wrap" }]}>
-              <View style={{ gap: 3 }}>
-                <Heading level={2} style={[s.heading, { fontSize: 20 }]}>
-                  Mes pratiques
-                </Heading>
-                <Text style={s.muted}>
-                  Des routines choisies par vous, modifiables ou supprimables.
-                </Text>
+                {today?.progress !== null && today?.progress !== undefined && (
+                  <Chip tint={colors.green}>
+                    {today.completed.length} / {today.routines.length} choisie
+                    {today.routines.length === 1 ? "" : "s"}
+                  </Chip>
+                )}
               </View>
-              <Button
-                primary
-                icon={Plus}
-                onPress={() => setEditor({ kind: "custom", durationMinutes: 25 })}
-              >
-                Ajouter une pratique
-              </Button>
-            </View>
-            {routines.length ? (
-              routines
-                .slice()
-                .sort(
-                  (a, b) =>
-                    Number(b.active) - Number(a.active) || a.title.localeCompare(b.title, "fr"),
-                )
-                .map((routine) => (
-                  <RoutineCard
-                    key={routine.id}
-                    routine={routine}
-                    complete={Boolean(
-                      vision &&
-                        completionForDay(vision.completions, routine.id, localDayStamp(now)),
-                    )}
-                    busy={saving}
-                    onToggleComplete={() => toggleComplete(routine)}
-                    onEdit={() => setEditor(routine)}
-                    onToggleActive={() => toggleActive(routine)}
-                    onDelete={() => setConfirmDelete(routine)}
-                    onStart={() => void startRoutine(routine)}
-                  />
-                ))
-            ) : (
-              <Card style={{ gap: 12 }}>
+              {today?.routines.length ? (
+                <View style={{ gap: 8 }}>
+                  {today.routines.map((routine) => {
+                    const complete = today.completed.some((item) => item.id === routine.id);
+                    return (
+                      <Pressable
+                        key={routine.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${complete ? "Annuler" : "Marquer accomplie"} : ${routine.title}`}
+                        accessibilityState={{ selected: complete }}
+                        onPress={() => toggleComplete(routine)}
+                        style={({ pressed }) => [
+                          s.row,
+                          {
+                            minHeight: 52,
+                            padding: 10,
+                            gap: 10,
+                            borderRadius: 14,
+                            backgroundColor: complete ? colors.green : colors.raised,
+                            opacity: pressed ? 0.8 : 1,
+                          },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            s.iconBox,
+                            { width: 30, height: 30, backgroundColor: colors.card },
+                          ]}
+                        >
+                          {complete ? (
+                            <Check size={16} color={colors.accentDark} />
+                          ) : (
+                            <AlarmClock size={16} color={colors.muted} />
+                          )}
+                        </View>
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={[s.text, { fontWeight: "600" }]}>{routine.title}</Text>
+                          <Text style={s.small}>
+                            {formatDuration(routine.durationMinutes)} ·{" "}
+                            {formatReminder(routine.reminderTime)}
+                          </Text>
+                        </View>
+                        <Text
+                          style={[s.small, { color: complete ? colors.accentDark : colors.muted }]}
+                        >
+                          {complete ? "Accomplie" : "À votre rythme"}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : (
                 <Empty
-                  icon={Sparkles}
-                  title="Votre Vision commence par vos choix"
-                  detail="Ces modèles sont de simples points de départ. Rien ne sera ajouté tant que vous ne l’aurez pas sélectionné puis enregistré."
-                />
-              </Card>
-            )}
+                  icon={Heart}
+                  title="Aucun temps n’est planifié aujourd’hui"
+                  detail="Ajoutez une pratique et choisissez vous-même les jours où vous souhaitez la retrouver."
+                >
+                  <Button
+                    small
+                    primary
+                    icon={Plus}
+                    onPress={() => setEditor({ kind: "prayer", durationMinutes: 25 })}
+                  >
+                    Ajouter un temps de prière
+                  </Button>
+                </Empty>
+              )}
+            </Card>
+
+            <Card style={{ gap: 12, minWidth: 0, flex: sideBySide ? 1 : undefined }}>
+              <SectionHeading title="Cette semaine" />
+              <View style={[s.row, { gap: 7, flexWrap: "wrap" }]}>
+                {week.map((day) => (
+                  <View
+                    key={day.date}
+                    accessibilityLabel={`${day.label} ${day.scheduled ? `${day.completed} sur ${day.scheduled} pratiques choisies accomplies` : "aucune pratique planifiée"}`}
+                    style={{
+                      flex: 1,
+                      minWidth: 58,
+                      alignItems: "center",
+                      gap: 5,
+                      padding: 9,
+                      borderRadius: 14,
+                      backgroundColor: day.isToday ? colors.green : colors.raised,
+                      borderWidth: day.isToday ? 1 : 0,
+                      borderColor: colors.accentDark,
+                    }}
+                  >
+                    <Text style={s.small}>{day.short}</Text>
+                    <Text style={[s.text, { fontWeight: "700" }]}>
+                      {day.scheduled ? `${day.completed}/${day.scheduled}` : "—"}
+                    </Text>
+                    <Text style={s.small}>{day.date.slice(-2)}</Text>
+                  </View>
+                ))}
+              </View>
+              <Text style={s.small}>
+                Le suivi reflète uniquement les validations que vous avez enregistrées. Pas de
+                série, score de foi ni rappel système activé.
+              </Text>
+            </Card>
           </View>
 
-          <View style={{ gap: 12 }}>
-            <SectionHeading title="Points de départ facultatifs" />
-            <View style={[s.row, { flexWrap: "wrap", gap: 10 }]}>
-              {templates.map((template) => (
-                <Pressable
-                  key={template.title}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Personnaliser le modèle ${template.title}, ${template.durationMinutes} minutes`}
-                  onPress={() =>
-                    setEditor({
-                      title: template.title,
-                      kind: template.kind,
-                      durationMinutes: template.durationMinutes,
-                      daysOfWeek: [],
-                      active: true,
-                    })
-                  }
-                  style={({ pressed }) => ({
-                    flex: 1,
-                    minWidth: compact ? 150 : 210,
-                    opacity: pressed ? 0.8 : 1,
-                  })}
+          <View
+            style={{
+              flexDirection: sideBySide ? "row" : "column",
+              gap: sideBySide ? 16 : compact ? 16 : 22,
+              alignItems: "flex-start",
+            }}
+          >
+            <View style={{ gap: 12, minWidth: 0, flex: sideBySide ? 1 : undefined }}>
+              <View style={[s.between, { gap: 10, flexWrap: "wrap" }]}>
+                <View style={{ gap: 3 }}>
+                  <Heading level={2} style={[s.heading, { fontSize: 20 }]}>
+                    Mes pratiques
+                  </Heading>
+                  <Text style={s.muted}>
+                    Des routines choisies par vous, modifiables ou supprimables.
+                  </Text>
+                </View>
+                <Button
+                  primary
+                  icon={Plus}
+                  onPress={() => setEditor({ kind: "custom", durationMinutes: 25 })}
                 >
-                  <Card style={{ flex: 1, gap: 9, minHeight: 130 }}>
-                    <View style={[s.row, { gap: 8 }]}>
-                      <template.icon size={17} color={colors.accentDark} />
-                      <Chip tint={colors.green}>{formatDuration(template.durationMinutes)}</Chip>
-                    </View>
-                    <Text style={[s.text, { fontWeight: "700" }]}>{template.title}</Text>
-                    <Text style={s.small}>{template.detail}</Text>
-                  </Card>
-                </Pressable>
-              ))}
+                  Ajouter une pratique
+                </Button>
+              </View>
+              {routines.length ? (
+                routines
+                  .slice()
+                  .sort(
+                    (a, b) =>
+                      Number(b.active) - Number(a.active) || a.title.localeCompare(b.title, "fr"),
+                  )
+                  .map((routine) => (
+                    <RoutineCard
+                      key={routine.id}
+                      routine={routine}
+                      complete={Boolean(
+                        vision &&
+                          completionForDay(vision.completions, routine.id, localDayStamp(now)),
+                      )}
+                      busy={saving}
+                      onToggleComplete={() => toggleComplete(routine)}
+                      onEdit={() => setEditor(routine)}
+                      onToggleActive={() => toggleActive(routine)}
+                      onDelete={() => setConfirmDelete(routine)}
+                      onStart={() => void startRoutine(routine)}
+                      onSelect={desktop ? () => setSelectedRoutineId(routine.id) : undefined}
+                    />
+                  ))
+              ) : (
+                <Card style={{ gap: 12 }}>
+                  <Empty
+                    icon={Sparkles}
+                    title="Votre Vision commence par vos choix"
+                    detail="Ces modèles sont de simples points de départ. Rien ne sera ajouté tant que vous ne l’aurez pas sélectionné puis enregistré."
+                  />
+                </Card>
+              )}
+            </View>
+
+            <View style={{ gap: 12, minWidth: 0, flex: sideBySide ? 1 : undefined }}>
+              <SectionHeading title="Points de départ facultatifs" />
+              <View style={[s.row, { flexWrap: "wrap", gap: 10 }]}>
+                {templates.map((template) => (
+                  <Pressable
+                    key={template.title}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Personnaliser le modèle ${template.title}, ${template.durationMinutes} minutes`}
+                    onPress={() =>
+                      setEditor({
+                        title: template.title,
+                        kind: template.kind,
+                        durationMinutes: template.durationMinutes,
+                        daysOfWeek: [],
+                        active: true,
+                      })
+                    }
+                    style={({ pressed }) => ({
+                      flex: 1,
+                      minWidth: compact ? 150 : 210,
+                      opacity: pressed ? 0.8 : 1,
+                    })}
+                  >
+                    <Card style={{ flex: 1, gap: 9, minHeight: 130 }}>
+                      <View style={[s.row, { gap: 8 }]}>
+                        <template.icon size={17} color={colors.accentDark} />
+                        <Chip tint={colors.green}>{formatDuration(template.durationMinutes)}</Chip>
+                      </View>
+                      <Text style={[s.text, { fontWeight: "700" }]}>{template.title}</Text>
+                      <Text style={s.small}>{template.detail}</Text>
+                    </Card>
+                  </Pressable>
+                ))}
+              </View>
             </View>
           </View>
 

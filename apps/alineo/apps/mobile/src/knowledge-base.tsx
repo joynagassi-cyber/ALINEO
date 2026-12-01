@@ -13,6 +13,7 @@ import type {
   KnowledgeHit,
   KnowledgeSearchResponse,
 } from "../../../packages/domain/src/knowledge.ts";
+import { useLayout } from "./layout";
 import {
   Button,
   Card,
@@ -65,6 +66,8 @@ function KnowledgeResult({ hit }: { hit: KnowledgeHit }) {
 
 export function KnowledgeBaseScreen() {
   const { api, workspace, ask, notify, refresh } = useWorkspace();
+  const layout = useLayout();
+  const sideBySide = layout.hasContextPanel && layout.width >= 1280;
   const [snapshot, setSnapshot] = useState<KnowledgeBaseSnapshot>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -160,6 +163,46 @@ export function KnowledgeBaseScreen() {
         : snapshot.skill.enabled
           ? "Activée"
           : "Désactivée";
+  const resultsContent = searchResult ? (
+    <View style={{ gap: 10, marginTop: 4 }}>
+      <View style={[s.row, { justifyContent: "space-between", gap: 10, flexWrap: "wrap" }]}>
+        <Text style={s.small}>
+          {searchResult.results.length
+            ? `${searchResult.results.length} extrait${searchResult.results.length > 1 ? "s" : ""} trouvé${searchResult.results.length > 1 ? "s" : ""}`
+            : "Aucun extrait trouvé"}
+        </Text>
+        {searchResult.results.length > 0 && (
+          <Button
+            small
+            icon={Sparkles}
+            disabled={!canAskInChat}
+            hint={
+              !canAskInChat
+                ? "Configurez un modèle Alineo dans Applications et activez la compétence dans Bibliothèque."
+                : undefined
+            }
+            onPress={() => ask(`Recherche dans la bibliothèque : ${searchResult.query}`)}
+          >
+            Demander une réponse sourcée
+          </Button>
+        )}
+      </View>
+      {!searchResult.results.length ? (
+        <Empty
+          icon={Search}
+          title="Information non trouvée"
+          detail={
+            searchResult.message ||
+            "Essayez de reformuler votre question ou de choisir une autre source."
+          }
+        />
+      ) : (
+        searchResult.results.map((hit) => (
+          <KnowledgeResult key={`${hit.citation}:${hit.similarity}:${hit.content}`} hit={hit} />
+        ))
+      )}
+    </View>
+  ) : null;
 
   return (
     <View style={{ gap: 16 }}>
@@ -328,110 +371,79 @@ export function KnowledgeBaseScreen() {
         </Card>
       ) : null}
 
-      <Card style={{ gap: 10 }}>
-        <SectionHeading title="Recherche" />
-        <Text style={s.muted}>
-          Posez une question sur vos sources. Chaque extrait retrouvé indique sa référence.
-        </Text>
-        {snapshot?.sources.length ? (
-          <View style={{ gap: 7 }}>
-            <Button
-              small
-              icon={BookOpen}
-              selected={showSourceFilters || Boolean(docId)}
-              onPress={() => setShowSourceFilters((value) => !value)}
-            >
-              {docId
-                ? `Source : ${snapshot.sources.find((source) => source.docId === docId)?.title || "sélectionnée"}`
-                : "Filtrer par source"}
-            </Button>
-            {showSourceFilters && (
-              <View style={[s.row, { gap: 7, flexWrap: "wrap" }]}>
-                <Button small primary={!docId} selected={!docId} onPress={() => setDocId("")}>
-                  Toutes les sources
-                </Button>
-                {snapshot.sources.map((source) => (
-                  <Button
-                    key={source.docId}
-                    small
-                    primary={docId === source.docId}
-                    selected={docId === source.docId}
-                    onPress={() => setDocId(docId === source.docId ? "" : source.docId)}
-                  >
-                    {source.title}
+      <View
+        style={{
+          flexDirection: sideBySide ? "row" : "column",
+          alignItems: "flex-start",
+          gap: sideBySide ? 16 : 0,
+        }}
+      >
+        <Card style={{ gap: 10, minWidth: 0, flex: sideBySide ? 1 : undefined }}>
+          <SectionHeading title="Recherche" />
+          <Text style={s.muted}>
+            Posez une question sur vos sources. Chaque extrait retrouvé indique sa référence.
+          </Text>
+          {snapshot?.sources.length ? (
+            <View style={{ gap: 7 }}>
+              <Button
+                small
+                icon={BookOpen}
+                selected={showSourceFilters || Boolean(docId)}
+                onPress={() => setShowSourceFilters((value) => !value)}
+              >
+                {docId
+                  ? `Source : ${snapshot.sources.find((source) => source.docId === docId)?.title || "sélectionnée"}`
+                  : "Filtrer par source"}
+              </Button>
+              {showSourceFilters && (
+                <View style={[s.row, { gap: 7, flexWrap: "wrap" }]}>
+                  <Button small primary={!docId} selected={!docId} onPress={() => setDocId("")}>
+                    Toutes les sources
                   </Button>
-                ))}
-              </View>
-            )}
-          </View>
-        ) : null}
-        <Field
-          label="Votre question"
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Ex. Comment préparer son cœur avant de prier ?"
-          multiline
-          maxLength={1200}
-        />
-        <Button
-          primary
-          icon={Search}
-          busy={searchBusy}
-          disabled={!snapshot?.configured || query.trim().length < 2}
-          onPress={() => void search()}
-          hint={
-            !snapshot?.configured
-              ? "La bibliothèque doit d’abord être configurée côté serveur."
-              : undefined
-          }
-        >
-          Rechercher
-        </Button>
-        <ErrorNotice error={searchError} />
-        {searchResult ? (
-          <View style={{ gap: 10, marginTop: 4 }}>
-            <View style={[s.row, { justifyContent: "space-between", gap: 10, flexWrap: "wrap" }]}>
-              <Text style={s.small}>
-                {searchResult.results.length
-                  ? `${searchResult.results.length} extrait${searchResult.results.length > 1 ? "s" : ""} trouvé${searchResult.results.length > 1 ? "s" : ""}`
-                  : "Aucun extrait trouvé"}
-              </Text>
-              {searchResult.results.length > 0 && (
-                <Button
-                  small
-                  icon={Sparkles}
-                  disabled={!canAskInChat}
-                  hint={
-                    !canAskInChat
-                      ? "Configurez un modèle Alineo dans Applications et activez la compétence dans Bibliothèque."
-                      : undefined
-                  }
-                  onPress={() => ask(`Recherche dans la bibliothèque : ${searchResult.query}`)}
-                >
-                  Demander une réponse sourcée
-                </Button>
+                  {snapshot.sources.map((source) => (
+                    <Button
+                      key={source.docId}
+                      small
+                      primary={docId === source.docId}
+                      selected={docId === source.docId}
+                      onPress={() => setDocId(docId === source.docId ? "" : source.docId)}
+                    >
+                      {source.title}
+                    </Button>
+                  ))}
+                </View>
               )}
             </View>
-            {!searchResult.results.length ? (
-              <Empty
-                icon={Search}
-                title="Information non trouvée"
-                detail={
-                  searchResult.message ||
-                  "Essayez de reformuler votre question ou de choisir une autre source."
-                }
-              />
-            ) : (
-              searchResult.results.map((hit) => (
-                <KnowledgeResult
-                  key={`${hit.citation}:${hit.similarity}:${hit.content}`}
-                  hit={hit}
-                />
-              ))
-            )}
-          </View>
-        ) : null}
-      </Card>
+          ) : null}
+          <Field
+            label="Votre question"
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Ex. Comment préparer son cœur avant de prier ?"
+            multiline
+            maxLength={1200}
+          />
+          <Button
+            primary
+            icon={Search}
+            busy={searchBusy}
+            disabled={!snapshot?.configured || query.trim().length < 2}
+            onPress={() => void search()}
+            hint={
+              !snapshot?.configured
+                ? "La bibliothèque doit d’abord être configurée côté serveur."
+                : undefined
+            }
+          >
+            Rechercher
+          </Button>
+          <ErrorNotice error={searchError} />
+          {!sideBySide && resultsContent}
+        </Card>
+        {sideBySide && searchResult && (
+          <Card style={{ flex: 1, minWidth: 0, gap: 10 }}>{resultsContent}</Card>
+        )}
+      </View>
     </View>
   );
 }

@@ -38,7 +38,9 @@ npx --yes pnpm@11.19.0 build:web
 
 ## Identité et déploiement
 
-Le projet Supabase Alineo (`eu-west-2`, Free) et la migration avec RLS sont préparés. Le blueprint Render existe mais **n’est pas déployé**. Avant production, renouveler les identifiants Supabase qui ont été exposés dans des sorties d’outils, configurer un SMTP de production, vérifier les redirections Auth et mettre les clés API fournisseur uniquement dans les secrets serveur. Ne pas déployer tant que l’URL publique, l’isolation, les permissions et les limites de chaque fournisseur n’ont pas été revues.
+[`docs/ALINEO_IMPLEMENTATION.md`](docs/ALINEO_IMPLEMENTATION.md) est l’unique source opérationnelle pour l’état courant et les prochaines étapes; les documents PAOS listés plus bas restent des exigences de sûreté et un historique, pas un statut concurrent. Le projet Supabase Alineo (`eu-west-2`, Free) est actif et le blueprint Render existe, mais il n’est **pas déployé**. `apps/alineo/render.yaml` indique un service API Free; il ne s’agit pas d’un plan `standard`.
+
+Le blueprint Render n’est pas déployé. Avant la production, vérifier l’URL publique, l’isolation, les permissions, les migrations et les limites des fournisseurs.
 
 - [État d’implémentation Alineo](docs/ALINEO_IMPLEMENTATION.md)
 - [Modèles et fournisseurs](apps/alineo/docs/PROVIDER-MODELS.md)

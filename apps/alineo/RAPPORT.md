@@ -8,8 +8,9 @@ Aucune dépendance n’a été ajoutée au dépôt.
 
 ## Changements réalisés
 
-- Nouveau shell à partir de **768 px** : fond de coque teinté, sidebar transparente posée sur la coque, panneau unique arrondi avec son propre défilement et espacement sur ses quatre côtés.
-- Sous **768 px** : suppression de la sidebar et du panneau encadré, groupes de contenu inset, barre flottante de cinq entrées et réserve réelle dans la fenêtre de défilement pour que les lignes de liste ne passent pas sous la barre.
+- Seuils centralisés dans `src/layout-mode.ts` et `useLayout()` : `phone` **< 640 px**, `tablet` **640–1 023 px**, `desktop` **1 024–1 439 px**, `wide` **≥ 1 440 px**. Le breakpoint de 768 px cité dans une version antérieure de ce rapport est obsolète.
+- `phone` : coque mobile, groupes de contenu inset, barre flottante de cinq entrées et réserve dans le défilement afin que les lignes ne passent pas sous le dock.
+- `tablet` : rail d’icônes et panneau contextuel en surcouche; `desktop` : navigation latérale, contenu et panneau contextuel; `wide` : trois zones avec contenu élargi. Les panneaux et le contenu gardent leur défilement propre.
 - Prise en compte des safe areas : inset inférieur dans la position de la barre, le dégagement du chat, les messages temporaires et l’orbe d’activité; safe area basse rétablie pour la disposition tablette/desktop.
 - Tokens de thème et de disposition clair/sombre, variables CSS demandées (`--shell-bg`, `--panel-bg`, `--panel-border`, `--panel-radius`, `--panel-gap`, `--card-bg`, `--card-radius`, `--nav-active-bg`), apparence glass sans changement de structure, réglages persistés dans le stockage web.
 - Cartes partagées sans contour ni ombre, suppression de contours redondants, conservation des contours nécessaires aux champs/formulaires et aux séparateurs.
@@ -18,7 +19,7 @@ Aucune dépendance n’a été ajoutée au dépôt.
 
 ## Captures
 
-Les captures montrent le **Chat** pour l’accueil, le **Courrier** pour la liste et le formulaire de création d’événement du **Calendrier**. Formats d’émulation : mobile **390 × 844 px**, tablette portrait **834 × 1112 px**. L’export avant est celui de l’interface antérieure à la refonte (`84e1c1e`). L’ancienne interface n’offrait pas les réglages clair/glass : les captures « avant » sont donc uniquement dans son apparence d’origine, sombre sans glass.
+Les captures de comparaison montrent le **Chat** pour l’accueil, le **Courrier** pour la liste et le formulaire de création d’événement du **Calendrier**. Formats initiaux : mobile **390 × 844 px**, tablette portrait **834 × 1112 px**. L’export avant est celui de l’interface antérieure à la refonte (`84e1c1e`). L’ancienne interface n’offrait pas les réglages clair/glass : les captures « avant » sont donc uniquement dans son apparence d’origine, sombre sans glass. Une série Playwright complémentaire couvre huit sections à **320 × 844 px** (`apps/mobile/.expo/qa-320/`), dont la carte Today et l’en-tête Calendrier après leurs corrections.
 
 ### Avant — sombre, sans glass
 
@@ -36,34 +37,40 @@ Chaque lien « glass off/on » mène à une capture séparée.
 | Liste · Courrier | [off](docs/ui-inset-evidence/after/list-mobile-light-glass-off.jpg) · [on](docs/ui-inset-evidence/after/list-mobile-light-glass-on.jpg) | [off](docs/ui-inset-evidence/after/list-mobile-dark-glass-off.jpg) · [on](docs/ui-inset-evidence/after/list-mobile-dark-glass-on.jpg) | [off](docs/ui-inset-evidence/after/list-tablet-light-glass-off.jpg) · [on](docs/ui-inset-evidence/after/list-tablet-light-glass-on.jpg) | [off](docs/ui-inset-evidence/after/list-tablet-dark-glass-off.jpg) · [on](docs/ui-inset-evidence/after/list-tablet-dark-glass-on.jpg) |
 | Formulaire · événement | [off](docs/ui-inset-evidence/after/form-mobile-light-glass-off.jpg) · [on](docs/ui-inset-evidence/after/form-mobile-light-glass-on.jpg) | [off](docs/ui-inset-evidence/after/form-mobile-dark-glass-off.jpg) · [on](docs/ui-inset-evidence/after/form-mobile-dark-glass-on.jpg) | [off](docs/ui-inset-evidence/after/form-tablet-light-glass-off.jpg) · [on](docs/ui-inset-evidence/after/form-tablet-light-glass-on.jpg) | [off](docs/ui-inset-evidence/after/form-tablet-dark-glass-off.jpg) · [on](docs/ui-inset-evidence/after/form-tablet-dark-glass-on.jpg) |
 
-**Méthode et limites des preuves :** captures JPEG prises avec Playwright/Chromium headless, `isMobile` et tactile activés, sur l’export web et un espace local de démonstration. Aucun `pageerror` n’a été relevé durant la matrice. Le navigateur a permis de vérifier la géométrie responsive et le flux web; il ne valide pas le rendu natif, les zones système ni les safe areas d’un appareil réel. Les textes anglais présents dans quelques captures sont les contenus préchargés de l’espace de démonstration.
+**Méthode et limites des preuves :** Playwright/Chromium headless, `isMobile`/tactile pour les vues étroites, export web et espace local de démonstration. Une exécution antérieure de 62 captures n’a signalé aucun `pageerror` ni débordement global; la matrice responsive finale de 154 cas et le scénario Focus sont des validations distinctes, exécutées sur le bundle reconstruit. La répétition des 62 captures a dépassé 600 s et n’est pas déclarée réussie. Chromium vérifie le rendu web et la géométrie responsive, pas le rendu natif, les zones système ni les safe areas d’un appareil réel. Les textes anglais de certaines captures sont des données préchargées de l’espace de démonstration.
 
 ## Validations
 
 | Vérification | Résultat |
 |---|---|
 | Biome · `corepack pnpm lint` | Réussi, 197 fichiers vérifiés |
-| TypeScript racine · `corepack pnpm exec tsc --noEmit` | Réussi |
-| TypeScript mobile · `corepack pnpm --dir apps/mobile exec tsc --noEmit` | Réussi |
+| Typecheck final · `corepack pnpm@11.19.0 typecheck` depuis `apps/alineo` | Réussi : TypeScript racine et mobile |
+| Tests responsive ciblés · layout, portefeuille, tokens, minuteur Focus | 28/28 réussis |
 | Export web · `corepack pnpm --dir apps/mobile build:web` | Réussi |
 | Exports JS Expo iOS/Android · `expo export --platform ios/android` | Réussis : bundle Hermes produit pour chaque plateforme; cela ne compile ni ne lance une application native |
 | Build serveur · `corepack pnpm build:server` | Réussi |
-| Tests mobiles ciblés | 44/44 réussis |
-| Tests API/agent/Rich Threads/sample ciblés | 44/44 réussis |
+| Tests mobiles ciblés · lot précédent | 44/44 réussis |
+| Tests API/agent/Rich Threads/sample ciblés · lot précédent | 44/44 réussis |
 | Contraste des tokens clair/sombre et surfaces glass | Tests automatisés réussis; corps et texte secondaire ≥ 4,5:1 sur les surfaces échantillonnées |
-| Navigation web au breakpoint | 767 px : dock mobile, 768 px : sidebar/panneau desktop; vérification Playwright réussie |
+| Matrice responsive Playwright | 14 sections × 11 largeurs (320, 375, 390, 640, 768, 820, 1 023, 1 024, 1 280, 1 440, 1 920 px) : **154/154 cas, zéro échec**; largeur document/body, canvas et contrôles visibles vérifiés. Les éléments dans un conteneur défilable horizontal/vertical sont évalués selon ce défilement prévu. |
+| Focus compact · Playwright | 320 × 844 portrait : bouton Démarrer visible au-dessus du dock, modale plein écran et fermeture Échap; 568 × 320 paysage : fermeture et Démarrer visibles simultanément, aucun débordement horizontal ni défilement vertical requis; zéro erreur de page. |
+| Captures responsive | 8 vues à 320 × 844 px régénérées après les derniers ajustements; contrôle visuel effectué. Une exécution antérieure de 62 captures avait `pageErrors: 0` et `overflows: []`; sa tentative de répétition sur le bundle final a dépassé 600 s et n’est pas comptée comme réussite actuelle. La matrice 154 cas et le scénario Focus final sont des contrôles indépendants, exécutés et verts. |
 | Dégagement du dock et focus clavier desktop | En mode web : bas du ScrollView aligné avec le haut du dock; anneau clavier 3 px observé |
 | Thème et conversations | Changement clair/glass persisté après rechargement; création d’une nouvelle conversation puis récupération de son historique visibles dans le parcours web |
 
-### Vérifications non concluantes
+### Vérifications non concluantes et limites restantes
 
-- `corepack pnpm typecheck` n’est pas utilisable dans ce shell : le script appelle `pnpm` directement et échoue avec `sh: 1: pnpm: not found`. Les deux commandes TypeScript équivalentes ont néanmoins réussi séparément.
-- La suite complète `corepack pnpm test` s’est terminée avec **531 réussites et 4 échecs** après une longue exécution. Le rapport d’exécution indique notamment un worker `tests/search.test.ts` terminé par `SIGKILL`; relancée seule, cette suite a affiché ses 12 sous-tests en réussite mais son worker parent a encore été tué. Le résultat global reste donc non vert et n’est pas attribué avec certitude à cette refonte.
-- Les exports JavaScript Expo iOS et Android réussissent, mais aucun binaire d’application native n’a été compilé ni lancé. Cet environnement ne contient ni `adb`/émulateur Android ni `xcrun`/simulateur iOS; la vérification sur appareil ou émulateur natif reste donc le principal point avant de déclarer la validation complète.
+- La suite complète `corepack pnpm test` n’a pas été relancée après ces derniers changements responsive. Une exécution antérieure rapportée dans ce document avait affiché **531 réussites et 4 échecs**, dont un worker `tests/search.test.ts` terminé par `SIGKILL`; cette trace reste non concluante et n’est pas attribuée avec certitude à la refonte. Les tests ciblés de la validation finale (28/28) sont verts, mais ne remplacent pas la suite complète.
+- Les exports JavaScript/Hermes Expo iOS et Android réussissent, mais **aucun binaire natif n’a été compilé ni lancé**. L’environnement ne contient ni `adb`/émulateur Android ni `xcrun`/simulateur iOS; rendu natif, safe areas système et appareils réels restent à vérifier.
+- Restent également hors preuve : zoom 200 %, NVDA/VoiceOver/TalkBack, audit WCAG complet, mesure exhaustive des contrastes, tests utilisateurs et validation tactile sur appareil. Aucun résultat ne revendique une conformité WCAG.
 
 ## Fichiers modifiés
 
-- `apps/mobile/App.tsx` — shell, breakpoint, safe areas, dégagement mobile, focus et thème.
+- `apps/mobile/src/layout-mode.ts`, `src/layout.ts` — source unique des quatre modes responsive et hook de layout.
+- `apps/mobile/src/context-panel.tsx`, `src/command-palette.tsx`, `src/keyboard-shortcuts.ts` — panneau contextuel, palette et raccourcis clavier.
+- `apps/mobile/src/screens/today/` — tableau de bord Today et ses composants adaptatifs.
+- `apps/mobile/src/focus.tsx`, `src/screens.tsx` — modale Focus compacte et en-tête Calendrier responsive.
+- `apps/mobile/App.tsx` — shell, breakpoints, safe areas, dégagement mobile, focus et thème.
 - `apps/mobile/src/design-tokens.ts` — palettes, tokens, variables CSS, persistance web et calculs de contraste.
 - `apps/mobile/src/ui.tsx` — styles partagés, cartes, contrôles, cibles tactiles et focus.
 - `apps/mobile/src/navigation.tsx` — sidebar, dock flottant et navigation des préférences.

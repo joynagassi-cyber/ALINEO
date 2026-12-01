@@ -25,6 +25,7 @@ import { agentConfigured, makeRuntime } from "./agent.ts";
 import { createAuth } from "./auth.ts";
 import { BrowserService } from "./browser.ts";
 import { type ComposioClientFactory, ComposioService } from "./composio.ts";
+import { ComposioCatalogService } from "./composio-catalog.ts";
 import { ComputerService, type DockerRunner, resolveComputerDeployment } from "./computer.ts";
 import { computerRoutes } from "./computer-routes.ts";
 import { assertApiDeploymentConfig, type Config } from "./config.ts";
@@ -52,6 +53,38 @@ const modelIdSchema = z
   .min(3)
   .max(240)
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/, "Model ID contains unsupported characters");
+const composioCatalogQuerySchema = z.object({
+  search: z
+    .string()
+    .trim()
+    .max(160)
+    .transform((value) => value || undefined)
+    .optional(),
+  category: z
+    .string()
+    .trim()
+    .max(120)
+    .transform((value) => value || undefined)
+    .optional(),
+  cursor: z
+    .string()
+    .max(2048)
+    .refine(
+      (value) =>
+        !value.split("").some((character) => {
+          const code = character.charCodeAt(0);
+          return code < 0x20 || code === 0x7f;
+        }),
+    )
+    .optional(),
+  limit: z
+    .string()
+    .regex(/^\d{1,3}$/)
+    .optional()
+    .transform((value) => (value ? Number(value) : 30))
+    .refine((value) => value >= 1 && value <= 100),
+  sort_by: z.enum(["usage", "alphabetically"]).optional().default("alphabetically"),
+});
 function localConversationTitle(messages: unknown[]): string {
   const userMessage = messages.find(
     (message) =>
@@ -89,7 +122,11 @@ function localConversationTitle(messages: unknown[]): string {
 export async function createApp(
   db: Store,
   config: Config,
-  options: { docker?: DockerRunner; composioFactory?: ComposioClientFactory } = {},
+  options: {
+    docker?: DockerRunner;
+    composioFactory?: ComposioClientFactory;
+    composioCatalogFetch?: typeof fetch;
+  } = {},
 ) {
   assertApiDeploymentConfig(config);
   await resolveComputerDeployment(config);
@@ -107,6 +144,7 @@ export async function createApp(
   const browser = new BrowserService(db, config, auth, files);
   const computer = new ComputerService(db, config, options.docker);
   const composio = new ComposioService(config, options.composioFactory);
+  const composioCatalog = new ComposioCatalogService(config, options.composioCatalogFetch);
   const agent = new AgentService(
     db,
     config,
@@ -158,6 +196,7 @@ export async function createApp(
   app.use("/api/session", rateLimit(Boolean(config.trustProxy), { maxRequests: 30 }));
   app.use("/api/auth/signup", rateLimit(Boolean(config.trustProxy), { maxRequests: 8 }));
   app.use("/api/composio/connect", rateLimit(Boolean(config.trustProxy), { maxRequests: 8 }));
+  app.use("/api/connectors/catalog", rateLimit(Boolean(config.trustProxy), { maxRequests: 30 }));
   app.onError((error, c) => {
     if (error instanceof z.ZodError)
       return c.json(
@@ -329,6 +368,19 @@ export async function createApp(
     const saved = { ...input, updatedAt: new Date().toISOString() };
     await db.put(owner, "vision-workspace", saved);
     return c.json(saved);
+  });
+  app.get("/api/connectors/catalog", async (c) => {
+    const parsed = composioCatalogQuerySchema.safeParse({
+      search: c.req.query("search"),
+      category: c.req.query("category"),
+      cursor: c.req.query("cursor"),
+      limit: c.req.query("limit"),
+      sort_by: c.req.query("sort_by"),
+    });
+    if (!parsed.success)
+      throw new AppError("Les paramètres de recherche du catalogue sont invalides.", 422);
+    const { sort_by: sortBy, ...query } = parsed.data;
+    return c.json(await composioCatalog.list({ ...query, sortBy }));
   });
   app.get("/api/composio/connections", async (c) =>
     c.json(await composio.snapshot(c.get("owner"))),

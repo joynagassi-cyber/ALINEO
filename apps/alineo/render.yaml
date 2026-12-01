@@ -24,6 +24,9 @@ services:
         value: live
       - key: AGENT_BACKEND
         value: model
+      # Runtime telemetry stays off; an operator must explicitly set this to false to opt in.
+      - key: COPILOTKIT_TELEMETRY_DISABLED
+        value: "true"
       - key: MODEL
         value: openai/gpt-5
       # All durable state is in Supabase; /tmp is scratch space only.
@@ -63,8 +66,6 @@ services:
       - key: COMPOSIO_API_KEY
         sync: false
       - key: CPK_INTELLIGENCE_API_KEY
-        sync: false
-      - key: CPK_TELEMETRY_ID
         sync: false
       - key: TASK_WORKER_ENABLED
         value: "true"

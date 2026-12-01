@@ -643,9 +643,10 @@ export function ChatScreen({
   }, [active, onReplyingChange, replying]);
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, minHeight: 0 }}>
       <ScrollView
         ref={list}
+        style={{ flex: 1, minHeight: 0 }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           gap: 13,

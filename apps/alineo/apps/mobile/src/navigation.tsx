@@ -7,6 +7,7 @@ import {
   FileText,
   Globe2,
   Heart,
+  Home,
   Lightbulb,
   type LucideIcon,
   Mail,
@@ -21,23 +22,16 @@ import {
   X,
 } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import {
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  useWindowDimensions,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { Modal, Platform, Pressable, ScrollView, Text, View, type ViewStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Section } from "../../../packages/domain/src";
 import { BrandLogo } from "./brand";
 import { getThemeTokens, layoutTokens, useAppearance } from "./design-tokens";
+import { useLayout } from "./layout";
 import { colors, IconButton, Mascot, s, useReducedMotion } from "./ui";
 
 const primarySections: { id: Section; label: string; icon: LucideIcon }[] = [
+  { id: "today", label: "Aujourd’hui", icon: Home },
   { id: "chat", label: "Chat", icon: MessageCircle },
   { id: "vision", label: "Vision", icon: Sparkles },
   { id: "focus", label: "Focus", icon: Timer },
@@ -77,6 +71,7 @@ function NavigationItem({
   onPress: () => void;
 }) {
   const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const bottom = variant === "bottom";
   const focusBorderWidth = focused && Platform.OS !== "web" ? 2 : 0;
   const activeBackground = bottom
@@ -88,7 +83,7 @@ function NavigationItem({
       : colors.navActiveBg;
   const activeText = bottom ? colors.accentDark : colors.navActiveText;
   const accessibleLabel = `${label}${active ? ", section actuelle" : ""}${count ? `, ${count} élément${count > 1 ? "s" : ""} en attente` : ""}`;
-  return (
+  const item = (
     <Pressable
       nativeID={nativeID}
       accessibilityRole={bottom && !action && Platform.OS !== "web" ? "tab" : "button"}
@@ -98,6 +93,8 @@ function NavigationItem({
       aria-current={Platform.OS === "web" && active ? "page" : undefined}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
+      onHoverIn={() => Platform.OS === "web" && setHovered(true)}
+      onHoverOut={() => setHovered(false)}
       onPress={onPress}
       style={({ pressed }) =>
         bottom
@@ -112,7 +109,11 @@ function NavigationItem({
               borderRadius: layoutTokens.mobileNavRadius - 2,
               borderWidth: focusBorderWidth,
               borderColor: focused ? colors.focus : "transparent",
-              backgroundColor: active ? activeBackground : pressed ? colors.raised : "transparent",
+              backgroundColor: active
+                ? activeBackground
+                : pressed || hovered
+                  ? colors.raised
+                  : "transparent",
             }
           : compact
             ? {
@@ -125,7 +126,7 @@ function NavigationItem({
                 borderColor: focused ? colors.focus : "transparent",
                 backgroundColor: active
                   ? activeBackground
-                  : pressed
+                  : pressed || hovered
                     ? colors.raised
                     : "transparent",
               }
@@ -141,7 +142,7 @@ function NavigationItem({
                 borderColor: focused ? colors.focus : "transparent",
                 backgroundColor: active
                   ? activeBackground
-                  : pressed
+                  : pressed || hovered
                     ? colors.raised
                     : "transparent",
               }
@@ -213,6 +214,45 @@ function NavigationItem({
         </Text>
       )}
     </Pressable>
+  );
+  if (bottom) return item;
+  return (
+    <View
+      style={{
+        position: "relative",
+        width: compact ? layoutTokens.minTouchTarget : "100%",
+        zIndex: hovered || focused ? 100 : 0,
+      }}
+    >
+      {item}
+      {compact && Platform.OS === "web" && (hovered || focused) && (
+        <View
+          pointerEvents="none"
+          role="tooltip"
+          aria-hidden={true}
+          accessibilityElementsHidden
+          style={{
+            position: "absolute",
+            left: layoutTokens.sidebarRailWidth - 7,
+            top: 4,
+            zIndex: 200,
+            elevation: 8,
+            paddingHorizontal: 11,
+            minHeight: 38,
+            justifyContent: "center",
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: colors.line,
+            backgroundColor: colors.raised,
+            shadowColor: "#000",
+            shadowOpacity: 0.2,
+            shadowRadius: 10,
+          }}
+        >
+          <Text style={[s.small, { color: colors.text, fontWeight: "700" }]}>{label}</Text>
+        </View>
+      )}
+    </View>
   );
 }
 function GroupLabel({ children }: { children: string }) {
@@ -376,6 +416,7 @@ export function DesktopSidebar({
   workspaceName,
   pending,
   collapsed,
+  allowCollapse = true,
   onToggleCollapse,
   navigate,
   onOpenThreads,
@@ -390,6 +431,7 @@ export function DesktopSidebar({
   workspaceName: string;
   pending: number;
   collapsed: boolean;
+  allowCollapse?: boolean;
   onToggleCollapse: () => void;
   navigate: (section: Section) => void;
   onOpenThreads: () => void;
@@ -401,7 +443,7 @@ export function DesktopSidebar({
       role="navigation"
       accessibilityLabel="Navigation de l’espace de travail"
       style={{
-        width: collapsed ? 68 : 236,
+        width: collapsed ? layoutTokens.sidebarRailWidth : layoutTokens.sidebarWidth,
         flexShrink: 0,
         backgroundColor: "transparent",
       }}
@@ -419,24 +461,28 @@ export function DesktopSidebar({
           {collapsed ? (
             <>
               <BrandLogo size={28} />
-              <IconButton
-                icon={ChevronRight}
-                label="Développer la navigation"
-                hint="Afficher les noms des sections et les détails de l’espace."
-                onPress={onToggleCollapse}
-              />
-              <Mascot size={40} variant={avatar} appearance={appearance} />
+              {allowCollapse && (
+                <IconButton
+                  icon={ChevronRight}
+                  label="Développer la navigation"
+                  hint="Afficher les noms des sections et les détails de l’espace."
+                  onPress={onToggleCollapse}
+                />
+              )}
+              <Mascot size={30} variant={avatar} appearance={appearance} />
             </>
           ) : (
             <>
               <View style={[s.row, { justifyContent: "space-between", gap: 8 }]}>
                 <BrandLogo size={40} />
-                <IconButton
-                  icon={ChevronLeft}
-                  label="Replier la navigation"
-                  hint="Réduire la barre latérale aux icônes."
-                  onPress={onToggleCollapse}
-                />
+                {allowCollapse && (
+                  <IconButton
+                    icon={ChevronLeft}
+                    label="Replier la navigation"
+                    hint="Réduire la barre latérale aux icônes."
+                    onPress={onToggleCollapse}
+                  />
+                )}
               </View>
               <AssistantIdentityCard
                 agentName={agentName}
@@ -729,7 +775,13 @@ export function MobileBottomNavigation({
         }}
       >
         {primarySections
-          .filter((item) => item.id !== "apps" && item.id !== "ideas" && item.id !== "activity")
+          .filter(
+            (item) =>
+              item.id !== "today" &&
+              item.id !== "apps" &&
+              item.id !== "ideas" &&
+              item.id !== "activity",
+          )
           .map((item) => (
             <NavigationItem
               key={item.id}
@@ -776,7 +828,7 @@ export function MobileNavigationDrawer({
   onOpenNotifications: () => void;
   onOpenComputer: () => void;
 }) {
-  const { width } = useWindowDimensions();
+  const { width } = useLayout();
   const reducedMotion = useReducedMotion();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;

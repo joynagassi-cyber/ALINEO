@@ -7,6 +7,7 @@ import {
   Monitor,
   Plus,
   RefreshCw,
+  Search,
   Settings2,
 } from "lucide-react-native";
 import {
@@ -18,7 +19,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { layoutTokens } from "./design-tokens";
 import { relativeDate } from "./relative-date";
 import { Button, colors, ErrorNotice, Field, LinkRow, Sheet, s } from "./ui";
 import { useWorkspace } from "./workspace";
@@ -483,5 +485,178 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
         </Button>
       </View>
     </Sheet>
+  );
+}
+
+interface ThreadSidebarItem extends Selection {
+  title: string;
+  detail: string;
+}
+
+/** Persistent desktop conversation list; the existing selection state remains authoritative. */
+export function ThreadsSidebar() {
+  const {
+    enabled,
+    selection,
+    visited,
+    localThreads,
+    mainId,
+    loading,
+    error,
+    retry,
+    starting,
+    start,
+    select,
+  } = useFuseThread();
+  const savedThreads = useThreads({
+    agentId: "default",
+    enabled,
+    includeArchived: false,
+    limit: 20,
+  });
+  const [query, setQuery] = useState("");
+
+  const persisted: ThreadSidebarItem[] = enabled
+    ? savedThreads.threads
+        .filter((thread) => !thread.archived)
+        .map((thread) => ({
+          id: thread.id,
+          existing: true,
+          title: thread.name || "Conversation sans titre",
+          detail: "Conversation secondaire",
+        }))
+    : localThreads.map((thread) => ({
+        id: thread.id,
+        existing: true,
+        title: thread.title || "Conversation sans titre",
+        detail: thread.updatedAt
+          ? `Modifiée ${relativeDate(thread.updatedAt)}`
+          : "Historique enregistré",
+      }));
+  const persistedIds = new Set(persisted.map((thread) => thread.id));
+  const transient: ThreadSidebarItem[] = visited
+    .filter((thread) => thread.id !== mainId && !persistedIds.has(thread.id))
+    .map((thread, index) => ({
+      ...thread,
+      title: `Conversation secondaire ${index + 1}`,
+      detail: "Conversation en cours",
+    }));
+  const secondary = [...persisted, ...transient];
+  const items: ThreadSidebarItem[] = [
+    { id: mainId, existing: true, title: "Chat principal", detail: "Conversation principale" },
+    ...secondary,
+  ];
+  const filteredItems = items.filter((item) =>
+    `${item.title} ${item.detail}`
+      .toLocaleLowerCase("fr")
+      .includes(query.trim().toLocaleLowerCase("fr")),
+  );
+  const isLoading = loading || (enabled && savedThreads.isLoading);
+  const loadError = error || savedThreads.error?.message;
+
+  return (
+    <View
+      role="navigation"
+      aria-label="Conversations"
+      style={{
+        width: layoutTokens.conversationPanelWidth,
+        minWidth: layoutTokens.conversationPanelWidth,
+        minHeight: 0,
+        borderRightWidth: 1,
+        borderRightColor: colors.line,
+        backgroundColor: colors.card,
+        padding: 12,
+        gap: 12,
+      }}
+    >
+      <View style={[s.between, { gap: 8 }]}>
+        <Text style={s.heading}>Conversations</Text>
+        {isLoading && <ActivityIndicator size="small" color={colors.accentDark} />}
+      </View>
+      <View style={[s.row, { gap: 8 }]}>
+        <Search size={16} color={colors.muted} />
+        <Field
+          label="Rechercher"
+          bare
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Filtrer…"
+          containerStyle={{ flex: 1, minWidth: 0 }}
+          accessibilityHint="Filtre la liste des conversations."
+        />
+      </View>
+      <Button
+        small
+        primary
+        icon={Plus}
+        busy={starting}
+        onPress={() => void start()}
+        style={{ alignSelf: "stretch", justifyContent: "center" }}
+      >
+        Nouvelle conversation
+      </Button>
+      <ErrorNotice error={loadError} />
+      {!!loadError && (
+        <Button small onPress={retry}>
+          Réessayer le chargement
+        </Button>
+      )}
+      <ScrollView
+        style={{ flex: 1, minHeight: 0 }}
+        contentContainerStyle={{ gap: 4, paddingBottom: 4 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {filteredItems.map((item) => {
+          const active = selection.id === item.id;
+          return (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.title}, ${item.detail}`}
+              accessibilityState={{ selected: active }}
+              onPress={() => select({ id: item.id, existing: item.existing })}
+              style={({ pressed }) => ({
+                minHeight: 44,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 9,
+                paddingHorizontal: 9,
+                paddingVertical: 7,
+                borderRadius: 9,
+                backgroundColor: active
+                  ? colors.navActiveBg
+                  : pressed
+                    ? colors.raised
+                    : "transparent",
+              })}
+            >
+              <MessageCircle size={16} color={active ? colors.navActiveText : colors.muted} />
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color: active ? colors.navActiveText : colors.text,
+                    fontSize: 13,
+                    fontWeight: active ? "600" : "400",
+                  }}
+                >
+                  {item.title}
+                </Text>
+                <Text numberOfLines={1} style={s.small}>
+                  {item.detail}
+                </Text>
+              </View>
+            </Pressable>
+          );
+        })}
+        {!isLoading && filteredItems.length === 0 && (
+          <Text style={s.muted}>
+            {query.trim()
+              ? "Aucune conversation ne correspond à la recherche."
+              : "Aucune conversation enregistrée."}
+          </Text>
+        )}
+      </ScrollView>
+    </View>
   );
 }

@@ -6,7 +6,7 @@ Use the repository's **Security → Report a vulnerability** form for private re
 
 ## Deployment boundary
 
-Alineo currently supports one owner per deployment in inherited live mode. It uses a shared access key, not multi-tenant account authentication. Sample mode binds to loopback and contains fictional workspace data. The CopilotKit SDK also emits runtime lifecycle/request telemetry tagged Alineo by default, including in sample mode; disable it with `COPILOTKIT_TELEMETRY_DISABLED=true` or `DO_NOT_TRACK=1`. This telemetry is not a user-data connector. Use HTTPS and restricted network access for any remote live deployment.
+Alineo currently supports one owner per deployment in inherited live mode. It uses a shared access key, not multi-tenant account authentication. Sample mode binds to loopback and contains fictional workspace data. CopilotKit runtime lifecycle/request telemetry is disabled by default in both sample and live modes; explicitly set `COPILOTKIT_TELEMETRY_DISABLED=false` to opt in. `DO_NOT_TRACK=1` still forces it off. This telemetry is not a user-data connector. Use HTTPS and restricted network access for any remote live deployment.
 
 The API holds provider credentials. Google tokens are encrypted at rest; short-lived signed URLs grant file and browser-console access. Protect `.env`, `.alineo` (and any legacy `.openfuse`/`.openmuse` directory), database backups, and browser profiles as private data. A signed URL is a credential until it expires.
 

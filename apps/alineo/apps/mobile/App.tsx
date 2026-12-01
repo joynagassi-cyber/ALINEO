@@ -1,7 +1,7 @@
 import { GenerativeUIProvider } from "@copilotkit/react-native/generative-ui";
 import { CopilotKitProvider } from "@copilotkit/react-native/headless";
 import { StatusBar } from "expo-status-bar";
-import { Check, ChevronLeft, ChevronRight, X } from "lucide-react-native";
+import { Check, ChevronLeft, ChevronRight, PanelRightOpen, X } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
@@ -9,7 +9,6 @@ import {
   Pressable,
   ScrollView,
   Text,
-  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -34,8 +33,10 @@ import {
 import { BrandLogo } from "./src/brand";
 import { ChatScreen, WorkspaceTools } from "./src/chat";
 import { alineoChatUI } from "./src/chat-a2ui";
+import { CommandPalette } from "./src/command-palette";
 import { ComputerEntry } from "./src/computer";
 import { ComputerDraftProvider } from "./src/computer-drafts";
+import { ContextPanelProvider, ContextPanelView, useContextPanel } from "./src/context-panel";
 import {
   AppearanceProvider,
   applyCssThemeVariables,
@@ -48,6 +49,7 @@ import { FocusScreen } from "./src/focus";
 import { FocusTimerProvider } from "./src/focus-session";
 import { FocusWidgetDock } from "./src/focus-widget";
 import { KnowledgeBaseScreen } from "./src/knowledge-base";
+import { useLayout } from "./src/layout";
 import { MicOrbActivity } from "./src/mic-orb-activity";
 import {
   DesktopSidebar,
@@ -56,8 +58,8 @@ import {
   MobileTopBar,
 } from "./src/navigation";
 import { IntercessionScreen } from "./src/prayer-screen";
-import { BrowserScreen, CalendarScreen, FilesScreen, MailScreen } from "./src/screens";
-import { ThreadsProvider, ThreadsSheet, useFuseThread } from "./src/threads";
+import { BrowserScreen, CalendarScreen, FilesScreen, MailScreen, TodayScreen } from "./src/screens";
+import { ThreadsProvider, ThreadsSheet, ThreadsSidebar, useFuseThread } from "./src/threads";
 import {
   Button,
   Card,
@@ -65,6 +67,8 @@ import {
   ErrorNotice,
   Field,
   Heading,
+  IconButton,
+  LinkRow,
   LoadingNotice,
   Mascot,
   PageHeader,
@@ -74,6 +78,10 @@ import { VisionScreen } from "./src/vision";
 import { type Detail, useWorkspace, WorkspaceContext } from "./src/workspace";
 
 const titles: Partial<Record<Section, { title: string; subtitle: string }>> = {
+  today: {
+    title: "Aujourd’hui",
+    subtitle: "Les repères utiles pour la journée, à partir de vos données enregistrées.",
+  },
   chat: { title: "Chat", subtitle: "Un espace dédié à vos échanges et aux contenus utiles." },
   focus: {
     title: "Focus",
@@ -144,11 +152,14 @@ function AlineoApp() {
       #root [role="tab"]:focus-visible,
       #root [role="link"]:focus-visible,
       #root [role="checkbox"]:focus-visible,
+      #root [role="switch"]:focus-visible,
+      #root [role="option"]:focus-visible,
+      #root [role="menuitem"]:focus-visible,
       #root input:focus-visible,
       #root textarea:focus-visible,
       #root select:focus-visible,
       #root a:focus-visible {
-        outline: 3px solid var(--focus-ring, #83E2CC);
+        outline: ${layoutTokens.focusRingWidth}px solid var(--focus-ring, #83E2CC);
         outline-offset: 3px;
       }
       @media (prefers-reduced-motion: reduce) {
@@ -373,7 +384,7 @@ function WorkspaceApp({ token }: { token: string }) {
     return () => clearTimeout(timer);
   }, [toast]);
   const navigate = useCallback((next: Section) => {
-    const target = next === "today" ? "chat" : next === "connections" ? "apps" : next;
+    const target = next === "connections" ? "apps" : next;
     if (sectionRef.current === target) return;
     sectionHistory.current = [...sectionHistory.current, sectionRef.current].slice(-30);
     sectionRef.current = target;
@@ -435,16 +446,18 @@ function WorkspaceApp({ token }: { token: string }) {
         <ComputerDraftProvider key={token}>
           <ThreadsProvider>
             <FocusTimerProvider>
-              <WorkspaceShell
-                detail={detail}
-                toast={toast}
-                clearToast={() => setToast("")}
-                error={error}
-                prompt={prompt}
-                backTitle={backTitle}
-                goBack={goBack}
-                retryWorkspace={retryWorkspace}
-              />
+              <ContextPanelProvider>
+                <WorkspaceShell
+                  detail={detail}
+                  toast={toast}
+                  clearToast={() => setToast("")}
+                  error={error}
+                  prompt={prompt}
+                  backTitle={backTitle}
+                  goBack={goBack}
+                  retryWorkspace={retryWorkspace}
+                />
+              </ContextPanelProvider>
             </FocusTimerProvider>
           </ThreadsProvider>
         </ComputerDraftProvider>
@@ -455,9 +468,11 @@ function WorkspaceApp({ token }: { token: string }) {
 function WorkspaceBreadcrumb({
   workspaceName,
   sectionTitle,
+  onOpenContextPanel,
 }: {
   workspaceName: string;
   sectionTitle: string;
+  onOpenContextPanel?: () => void;
 }) {
   return (
     <View
@@ -477,9 +492,17 @@ function WorkspaceBreadcrumb({
         {workspaceName}
       </Text>
       <ChevronRight size={14} color={colors.muted} />
-      <Text numberOfLines={1} style={[s.small, { color: colors.text, fontWeight: "600" }]}>
+      <Text numberOfLines={1} style={[s.small, { color: colors.text, fontWeight: "600", flex: 1 }]}>
         {sectionTitle}
       </Text>
+      {onOpenContextPanel && (
+        <IconButton
+          icon={PanelRightOpen}
+          label="Ouvrir le panneau contextuel"
+          hint="Afficher les détails à côté de cette section."
+          onPress={onOpenContextPanel}
+        />
+      )}
     </View>
   );
 }
@@ -526,8 +549,10 @@ function WorkspaceShell({
   );
   const [chatReplying, setChatReplying] = useState(false);
   const [toastDismissFocused, setToastDismissFocused] = useState(false);
-  const { width } = useWindowDimensions();
-  const desktop = width >= 768;
+  const layout = useLayout();
+  // Entre 640 et 1 023 px, la coque garde le rail d’icônes et ouvre le contexte en surcouche.
+  const desktop = layout.hasSidebar;
+  const { setIsOpen: setContextPanelOpen } = useContextPanel();
   const mobileNavClearance =
     layoutTokens.mobileNavHeight + layoutTokens.mobileNavBottom + insets.bottom;
   const mobileNavSpace = mobileNavClearance + layoutTokens.mobileNavContentGap;
@@ -542,9 +567,13 @@ function WorkspaceShell({
     Platform.OS === "web" && appAppearance.glass
       ? ({ backdropFilter: "blur(16px)" } as unknown as ViewStyle)
       : undefined;
+  const pendingActions = workspace.actions.filter((action) => action.status === "awaiting_review");
   const pending =
     (data?.notifications.filter((notification) => !notification.read).length || 0) +
-    workspace.actions.filter((action) => action.status === "awaiting_review").length;
+    pendingActions.length;
+  const recentTasks = [...(data?.tasks || [])]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 4);
   const activeTask =
     data?.tasks.find(
       (task) => task.status === "waiting_approval" || task.status === "waiting_input",
@@ -561,39 +590,87 @@ function WorkspaceShell({
       : "À votre écoute";
   const title = titles[section] || titles.apps;
   const Screen =
-    section === "focus"
-      ? FocusScreen
-      : section === "vision"
-        ? VisionScreen
-        : section === "prayer"
-          ? IntercessionScreen
-          : section === "mail"
-            ? MailScreen
-            : section === "calendar"
-              ? CalendarScreen
-              : section === "browser"
-                ? BrowserScreen
-                : section === "files"
-                  ? FilesScreen
-                  : section === "activity"
-                    ? AgentActivityScreen
-                    : section === "ideas"
-                      ? IdeasScreen
-                      : section === "goals"
-                        ? GoalsScreen
-                        : section === "knowledge"
-                          ? KnowledgeBaseScreen
-                          : AppsScreen;
+    section === "today"
+      ? TodayScreen
+      : section === "focus"
+        ? FocusScreen
+        : section === "vision"
+          ? VisionScreen
+          : section === "prayer"
+            ? IntercessionScreen
+            : section === "mail"
+              ? MailScreen
+              : section === "calendar"
+                ? CalendarScreen
+                : section === "browser"
+                  ? BrowserScreen
+                  : section === "files"
+                    ? FilesScreen
+                    : section === "activity"
+                      ? AgentActivityScreen
+                      : section === "ideas"
+                        ? IdeasScreen
+                        : section === "goals"
+                          ? GoalsScreen
+                          : section === "knowledge"
+                            ? KnowledgeBaseScreen
+                            : AppsScreen;
   const utility = ["mail", "calendar", "browser", "files", "knowledge"].includes(section);
   const workspaceName =
     workspace.mode === "sample" ? "Espace de démonstration" : workspace.profile.name;
   const avatar = data?.identity.avatar;
   const appearance = data?.identity.micOrb;
   const reportChatReplying = useCallback((replying: boolean) => setChatReplying(replying), []);
+  const defaultContextContent = (
+    <View style={{ gap: 12 }}>
+      {!data ? (
+        <LoadingNotice label="Chargement de l’activité de l’espace…" />
+      ) : (
+        <>
+          <Text style={s.label}>À valider</Text>
+          {pendingActions.length ? (
+            pendingActions
+              .slice(0, 4)
+              .map((action) => (
+                <LinkRow
+                  key={action.id}
+                  icon={Check}
+                  title={action.title}
+                  detail="En attente de votre décision"
+                  onPress={() => open({ type: "review", action })}
+                />
+              ))
+          ) : (
+            <Text style={s.small}>Aucune validation en attente dans cet espace.</Text>
+          )}
+          <Text style={[s.label, { marginTop: 8 }]}>Activité récente</Text>
+          {recentTasks.length ? (
+            recentTasks.map((task) => (
+              <LinkRow
+                key={task.id}
+                icon={Check}
+                title={task.title}
+                detail="Ouvrir le plan enregistré"
+                onPress={() => open({ type: "task", taskId: task.id })}
+              />
+            ))
+          ) : (
+            <Text style={s.small}>Aucune tâche récente enregistrée.</Text>
+          )}
+          <Button small onPress={() => navigate("activity")}>
+            Ouvrir l’activité
+          </Button>
+        </>
+      )}
+    </View>
+  );
 
   useEffect(() => {
     if (desktop) setNavigationOpen(false);
   }, [desktop]);
+  useEffect(() => {
+    setContextPanelOpen(false);
+  }, [section, setContextPanelOpen]);
 
   function openNavigation(returnFocusId: "alineo-mobile-menu-trigger") {
     setNavigationReturnFocusId(returnFocusId);
@@ -641,7 +718,8 @@ function WorkspaceShell({
               appearance={appearance}
               workspaceName={workspaceName}
               pending={pending}
-              collapsed={sidebarCollapsed}
+              collapsed={layout.isTablet || sidebarCollapsed}
+              allowCollapse={!layout.isTablet}
               onToggleCollapse={() => setSidebarCollapsed((value) => !value)}
               navigate={navigate}
               onOpenThreads={openConversations}
@@ -705,6 +783,7 @@ function WorkspaceShell({
                 <WorkspaceBreadcrumb
                   workspaceName={workspaceName}
                   sectionTitle={title?.title || "Applications"}
+                  onOpenContextPanel={layout.isTablet ? () => setContextPanelOpen(true) : undefined}
                 />
               )}
               <View
@@ -729,9 +808,9 @@ function WorkspaceShell({
                     <View
                       style={{
                         width: "100%",
-                        maxWidth: desktop ? 1240 : 780,
+                        maxWidth: layoutTokens.contentMaxWidthByMode[layout.mode],
                         alignSelf: "center",
-                        paddingHorizontal: desktop ? 42 : 20,
+                        paddingHorizontal: layout.isPhone ? 20 : layout.isTablet ? 24 : 42,
                         paddingTop: desktop ? 34 : 24,
                       }}
                     >
@@ -765,14 +844,23 @@ function WorkspaceShell({
                     </View>
                   </ScrollView>
                 ) : (
-                  <View style={{ flex: 1, minHeight: 0 }}>
+                  <View
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      minHeight: 0,
+                      flexDirection: layout.hasContextPanel ? "row" : "column",
+                    }}
+                  >
+                    {layout.hasContextPanel && <ThreadsSidebar />}
                     <View
                       style={{
-                        width: "100%",
-                        maxWidth: desktop ? 1040 : 860,
+                        width: layout.hasContextPanel ? undefined : "100%",
+                        maxWidth: layoutTokens.chatMaxWidthByMode[layout.mode],
                         flex: 1,
-                        alignSelf: "center",
-                        paddingHorizontal: desktop ? 32 : 18,
+                        minHeight: 0,
+                        alignSelf: layout.hasContextPanel ? "stretch" : "center",
+                        paddingHorizontal: layout.isPhone ? 18 : layout.isTablet ? 24 : 32,
                         paddingTop: desktop ? 30 : 22,
                         paddingBottom: 12,
                       }}
@@ -852,6 +940,20 @@ function WorkspaceShell({
             </View>
           </View>
 
+          {layout.hasContextPanel && (
+            <ContextPanelView
+              mode={layout.mode}
+              defaultTitle="À consulter"
+              defaultContent={defaultContextContent}
+            />
+          )}
+          {layout.isTablet && (
+            <ContextPanelView
+              mode={layout.mode}
+              defaultTitle="À consulter"
+              defaultContent={defaultContextContent}
+            />
+          )}
           {!desktop && (
             <MobileBottomNavigation
               section={section}
@@ -974,6 +1076,7 @@ function WorkspaceShell({
           onOpenFocus={() => navigate("focus")}
         />
       </SafeAreaView>
+      <CommandPalette />
     </>
   );
 }

@@ -34,6 +34,17 @@ pnpm --dir apps/mobile build:android
 
 The `build:ios` and `build:android` commands validate and export platform JavaScript/Hermes bundles. They do not create signed installable apps. `ios` and `android` run Expo’s native development-build workflows and need the platform toolchains.
 
+## Responsive layout
+
+`src/layout.ts` centralizes the responsive mode through `useLayout()`; screens must not call `useWindowDimensions` directly.
+
+| Mode | Largeur | Coque |
+| --- | --- | --- |
+| `phone` | moins de 640 px | navigation mobile actuelle |
+| `tablet` | 640–1 023 px | rail d’icônes et panneau contextuel en surcouche |
+| `desktop` | 1 024–1 439 px | navigation, contenu et panneau contextuel |
+| `wide` | 1 440 px et plus | trois zones avec contenu élargi |
+
 ## Behavior
 
 - Focus adds a 25/5 Pomodoro (with 45/10 and 50/10 presets), short/long breaks, a lap-capable stopwatch, session history, daily totals, and three bundled background scenes. Timer state and history persist in browser storage on web and a local app file on iOS/Android; this first frontend phase does not sync Focus data to a server.

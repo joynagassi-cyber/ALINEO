@@ -1,5 +1,11 @@
 # Déploiement Free, APK Android et installateur Windows
 
+## Vérification préalable de l’état Supabase
+
+La consultation actuelle des métadonnées Supabase retourne le projet Alineo (`adcvdarziqqpyxlgdrvp`) et les migrations `20261127204944_create_private_records` et `20261129010730_create_kb_chunks`; les fichiers suivis ici contiennent seulement `20261127204944_create_private_records.sql` et `20261128000000_create_private_file_bucket.sql`. La migration `create_kb_chunks` n’a pas de source suivie, et la liste distante ne rapporte pas la migration locale `create_private_file_bucket`. Le connecteur retourne une création du projet au `2026-11-27`, et les versions `20261127…`/`20261129…` encodent aussi des dates postérieures à la date de référence de cette session (`2026-11-23`); cette incohérence chronologique rend le snapshot à confirmer auprès du propriétaire du projet. Ne pas en déduire une chronologie confirmée, ni appliquer une migration avant de réconcilier l’historique et le schéma. Seules des requêtes de métadonnées ont été faites en lecture seule; aucune migration, mutation SQL ni lecture de données applicatives n’a eu lieu.
+
+La dernière vérification du connecteur retourne les services Auth, DB, REST et Storage en `ACTIVE_HEALTHY`; le statut ne valide ni les secrets ni l’isolation. La configuration Auth observée antérieurement utilise encore `https://openfuse-web.onrender.com`, autorise les inscriptions et n’a pas de serveur SMTP configuré. Ne pas considérer l’inscription ou les redirections prêtes pour la production; remplacer ces URL seulement quand le domaine Render réel ou le domaine personnalisé aura été confirmé.
+
 ## Architecture de production
 
 Le blueprint [`../render.yaml`](../render.yaml) déclare deux services Render Free :
@@ -13,7 +19,7 @@ Le worker navigateur privé, son profil persistant et le bac à sable ordinateur
 
 ### Avant le premier déploiement
 
-1. Dans le SQL Editor du projet Supabase, appliquer dans l’ordre les migrations `apps/alineo/supabase/migrations/20261127204944_create_private_records.sql`, puis `apps/alineo/supabase/migrations/20261128000000_create_private_file_bucket.sql`.
+1. Pour le projet Alineo existant, ne pas réappliquer `20261127204944_create_private_records` (déjà présent dans l’historique retourné par le connecteur, dont la chronologie reste à confirmer). Réconcilier d’abord la migration `create_kb_chunks` sans source suivie et l’absence dans la liste distante de `20261128000000_create_private_file_bucket`; ensuite appliquer uniquement la migration locale réellement manquante, après validation de son contenu. Pour un nouveau projet vide, appliquer les migrations locales dans l’ordre et ajouter la source versionnée de chaque schéma requis avant tout déploiement.
 2. Vérifier dans Storage que `alineo-files` est privé, limité aux PDF et à 10 Mio par objet.
 3. **Si un service Render Standard contient déjà des PDF, ne le rétrogradez pas et ne détachez pas son disque avant la migration.** Déployez d’abord le code de stockage sur le service actuel, gardez son ancien `DATA_DIR` monté et configurez-y `DATABASE_URL`, `FILE_STORAGE=supabase`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` et une `TOKEN_ENCRYPTION_KEY` valide. Dans un shell du service qui voit encore le disque, exécutez `pnpm migrate:files -- --dry-run`, puis `pnpm migrate:files`. Le script copie, compare et relit chaque PDF dans le bucket; il ne supprime jamais la copie source. Vérifiez le résultat et l’ouverture de fichiers avant de retirer le disque.
 4. Créer ensuite les services Free depuis `apps/alineo/render.yaml`. Renseigner les variables marquées `sync: false` dans l’invite Render :
@@ -26,7 +32,7 @@ Le worker navigateur privé, son profil persistant et le bac à sable ordinateur
 5. Après création, vérifier `GET https://<API Render>/api/health`. Le champ `persistence` doit indiquer `records: "postgres"` et `files: "supabase"`. Ce contrôle est un diagnostic de configuration, pas un test complet de Storage ni de l’authentification.
 6. Dans Supabase Auth et la console Google, ajouter les URL et redirect URI HTTPS réelles. Configurer un SMTP de production avant d’ouvrir les inscriptions.
 
-La clé `service_role`, les identifiants PostgreSQL, le secret OAuth, la clé modèle et `TOKEN_ENCRYPTION_KEY` ne doivent jamais entrer dans `EXPO_PUBLIC_*`, le client, un binaire mobile/desktop ou le dépôt. Les identifiants de base et `service_role` déjà exposés dans des sorties antérieures doivent être renouvelés avant la mise en production.
+La clé `service_role`, les identifiants PostgreSQL, le secret OAuth, la clé modèle et `TOKEN_ENCRYPTION_KEY` ne doivent jamais entrer dans `EXPO_PUBLIC_*`, le client, un binaire mobile/desktop ou le dépôt.
 
 ### Limites du niveau gratuit
 
