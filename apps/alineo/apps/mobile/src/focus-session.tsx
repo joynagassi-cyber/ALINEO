@@ -16,6 +16,8 @@ import { loadFocusTimerState, saveFocusTimerState } from "./focus-storage";
 import {
   focusSyncFingerprint,
   mergeRemoteFocusWorkspace,
+  mergeStoredFocusState,
+  sessionFallbackScope,
   toFocusWorkspacePayload,
 } from "./focus-sync";
 import {
@@ -46,12 +48,20 @@ interface FocusTimerContextValue {
 
 const FocusTimerContext = createContext<FocusTimerContextValue | null>(null);
 
-export function FocusTimerProvider({ children }: { children: ReactNode }) {
+export function FocusTimerProvider({
+  children,
+  sessionToken = "",
+}: {
+  children: ReactNode;
+  sessionToken?: string;
+}) {
   const { api, workspace } = useWorkspace();
-  const [ownerScope, setOwnerScope] = useState<string | null>(() =>
-    workspace.mode === "sample" ? "sample" : null,
+  const [ownerScope, setOwnerScope] = useState<string>(() =>
+    workspace.mode === "sample" ? "sample" : sessionFallbackScope(sessionToken),
   );
   const [focus, setFocusState] = useState<FocusTimerState>(createFocusTimerState);
+  const focusRef = useRef<FocusTimerState>(focus);
+  focusRef.current = focus;
   const [now, setNow] = useState(() => Date.now());
   const [hydrated, setHydrated] = useState(false);
   const [remoteLoaded, setRemoteLoaded] = useState(false);
@@ -72,10 +82,6 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!ownerScope) {
-      setHydrated(true);
-      return;
-    }
     let active = true;
     setHydrated(false);
     void loadFocusTimerState(ownerScope).then((stored) => {
@@ -91,7 +97,9 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
               : "La pause est terminée. Votre prochain cycle est prêt.",
           );
         }
-        setFocusState((current) => (localDirtyRef.current ? current : advanced));
+        setFocusState((current) =>
+          localDirtyRef.current ? mergeStoredFocusState(current, advanced) : advanced,
+        );
         setNow(currentTime);
       }
       setHydrated(true);
@@ -112,8 +120,8 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
             ? "sample"
             : remote.ownerKey
               ? `owner-${remote.ownerKey}`
-              : null;
-        if (resolvedScope && resolvedScope !== ownerScope) {
+              : ownerScope;
+        if (resolvedScope !== ownerScope) {
           setOwnerScope(resolvedScope);
         }
         lastSyncedFingerprintRef.current = focusSyncFingerprint(remote);
@@ -131,7 +139,7 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
   }, [api, workspace.mode, syncRetryTick, ownerScope]);
 
   useEffect(() => {
-    if (!hydrated || !ownerScope) return;
+    if (!hydrated) return;
     void saveFocusTimerState(focus, ownerScope).catch(() =>
       setStorageWarning(
         "La session fonctionne, mais n’a pas pu être enregistrée sur cet appareil.",
@@ -248,10 +256,9 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
       });
       if (popup) {
         popupRef.current = popup;
+        renderFocusWidgetWindow(popup, focusRef.current, Date.now());
         popup.setInterval(() => {
-          void loadFocusTimerState().then((stored) => {
-            if (stored && !popup.closed) renderFocusWidgetWindow(popup, stored, Date.now());
-          });
+          if (!popup.closed) renderFocusWidgetWindow(popup, focusRef.current, Date.now());
         }, 1000);
         setPopupWidgetOpen(true);
         setWidgetDetached(true);

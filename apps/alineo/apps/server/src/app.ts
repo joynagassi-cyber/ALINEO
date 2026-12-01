@@ -373,23 +373,6 @@ export async function createApp(
     await db.put(owner, "vision-workspace", saved);
     return c.json(saved);
   });
-  const focusLocks = new Map<string, Promise<void>>();
-  const withFocusLock = async <T>(owner: string, fn: () => Promise<T>): Promise<T> => {
-    const previous = focusLocks.get(owner) ?? Promise.resolve();
-    let release!: () => void;
-    const current = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const tail = previous.then(() => current);
-    focusLocks.set(owner, tail);
-    await previous;
-    try {
-      return await fn();
-    } finally {
-      release();
-      if (focusLocks.get(owner) === tail) focusLocks.delete(owner);
-    }
-  };
   const focusOwnerKey = (owner: string) =>
     createHash("sha256").update(owner).digest("hex").slice(0, 16);
 
@@ -398,22 +381,25 @@ export async function createApp(
     const ownerKey = focusOwnerKey(owner);
     const saved = await db.get<unknown>(owner, "focus-workspace", "default");
     if (saved) return c.json({ ...focusWorkspaceSchema.parse(saved), ownerKey });
-    const initial = { ...createDefaultFocusWorkspace(), ownerKey };
-    await db.put(owner, "focus-workspace", initial);
-    return c.json(initial);
+    return c.json({ ...createDefaultFocusWorkspace(), ownerKey });
   });
   app.put("/api/focus", async (c) => {
     const owner = c.get("owner");
     const ownerKey = focusOwnerKey(owner);
     const input = focusWorkspaceSchema.parse(await c.req.json());
-    const saved = await withFocusLock(owner, async () => {
+    for (let attempt = 0; attempt < 16; attempt += 1) {
       const existingRaw = await db.get<unknown>(owner, "focus-workspace", "default");
       const existing = existingRaw ? focusWorkspaceSchema.parse(existingRaw) : null;
       const merged = { ...mergeFocusWorkspaces(existing, input), ownerKey };
-      await db.put(owner, "focus-workspace", merged);
-      return merged;
-    });
-    return c.json(saved);
+      const written = await db.putVersioned(
+        owner,
+        "focus-workspace",
+        merged,
+        existing ? existing.version : null,
+      );
+      if (written) return c.json(merged);
+    }
+    throw new AppError("Conflit de synchronisation Focus. Réessayez.", 409);
   });
   app.get("/api/connectors/catalog", async (c) => {
     const parsed = composioCatalogQuerySchema.safeParse({

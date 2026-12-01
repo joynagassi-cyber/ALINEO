@@ -73,21 +73,25 @@ export function mergeFocusWorkspaces(
   incoming: FocusWorkspace,
   nowIso = new Date().toISOString(),
 ): FocusWorkspace {
+  const existingIds = new Set((existing?.history ?? []).map((session) => session.id));
   const byId = new Map<string, FocusSessionRecord>();
   for (const session of existing?.history ?? []) {
     byId.set(session.id, session);
   }
-  let addedPomodoros = 0;
   for (const session of incoming.history) {
     if (!byId.has(session.id)) {
       byId.set(session.id, session);
-      if (session.mode === "pomodoro") addedPomodoros += 1;
     }
   }
   const mergedHistory = [...byId.values()]
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
     .slice(-MAX_FOCUS_HISTORY);
 
+  // Only count newly added Pomodoro sessions that survive the retention window so replaying
+  // an evicted older session never inflates completedPomodoros.
+  const addedPomodoros = mergedHistory.filter(
+    (session) => session.mode === "pomodoro" && !existingIds.has(session.id),
+  ).length;
   const mergedPomodoroCount = mergedHistory.filter((session) => session.mode === "pomodoro").length;
   const completedPomodoros = Math.max(
     (existing?.completedPomodoros ?? 0) + addedPomodoros,

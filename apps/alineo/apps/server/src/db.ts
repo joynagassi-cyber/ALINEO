@@ -154,6 +154,25 @@ export class Store {
       `UPDATE records SET data=data || '{"status":"outcome_unknown","error":"Server restarted during execution. Check the provider before creating another action."}'::jsonb WHERE kind='actions' AND data->>'status'='executing'`,
     );
   }
+  async putVersioned<T extends { id: string; version: number }>(
+    owner: string,
+    kind: string,
+    value: T,
+    expectedVersion: number | null,
+  ): Promise<boolean> {
+    if (expectedVersion === null) {
+      const result = await this.db.query(
+        "INSERT INTO records(owner,kind,id,data,updated_at) VALUES($1,$2,$3,$4::jsonb,now()) ON CONFLICT(owner,kind,id) DO NOTHING RETURNING data",
+        [owner, kind, value.id, JSON.stringify(value)],
+      );
+      return result.rows.length === 1;
+    }
+    const result = await this.db.query(
+      "UPDATE records SET data=$4::jsonb,updated_at=now() WHERE owner=$1 AND kind=$2 AND id=$3 AND COALESCE((data->>'version')::int, 0)=$5 RETURNING data",
+      [owner, kind, value.id, JSON.stringify(value), expectedVersion],
+    );
+    return result.rows.length === 1;
+  }
   async take<T>(owner: string, kind: string, id: string): Promise<T | null> {
     const result = await this.db.query(
       "DELETE FROM records WHERE owner=$1 AND kind=$2 AND id=$3 RETURNING data",

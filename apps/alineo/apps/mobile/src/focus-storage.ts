@@ -3,7 +3,6 @@ import { Platform } from "react-native";
 import { type FocusTimerState, normalizeFocusTimerState } from "./focus-timer";
 
 const STORAGE_KEY_PREFIX = "alineo.focus-timer.v1";
-const LEGACY_FILE_NAME = "alineo-focus-timer.json";
 let pendingWrite: Promise<void> = Promise.resolve();
 
 function sanitizeScope(scope: string): string {
@@ -30,28 +29,11 @@ export async function loadFocusTimerState(scope = "default"): Promise<FocusTimer
   try {
     let raw: string | null = null;
     if (Platform.OS === "web") {
-      if (typeof window !== "undefined") {
-        raw = window.localStorage.getItem(key);
-        if (!raw && scope === "sample") {
-          const legacy = window.localStorage.getItem(STORAGE_KEY_PREFIX);
-          if (legacy) {
-            window.localStorage.setItem(key, legacy);
-            window.localStorage.removeItem(STORAGE_KEY_PREFIX);
-            raw = legacy;
-          }
-        }
-      }
+      if (typeof window !== "undefined") raw = window.localStorage.getItem(key);
     } else if (FileSystem.documentDirectory) {
       const path = `${FileSystem.documentDirectory}${focusFileName(scope)}`;
       if (await FileSystem.getInfoAsync(path).then((info) => info.exists)) {
         raw = await FileSystem.readAsStringAsync(path);
-      } else if (scope === "sample") {
-        const legacyPath = `${FileSystem.documentDirectory}${LEGACY_FILE_NAME}`;
-        if (await FileSystem.getInfoAsync(legacyPath).then((info) => info.exists)) {
-          raw = await FileSystem.readAsStringAsync(legacyPath);
-          await FileSystem.writeAsStringAsync(path, raw);
-          await FileSystem.deleteAsync(legacyPath, { idempotent: true });
-        }
       }
     }
     return raw ? normalizeFocusTimerState(JSON.parse(raw) as unknown) : undefined;

@@ -5,6 +5,8 @@ import {
   focusStorageScope,
   focusSyncFingerprint,
   mergeRemoteFocusWorkspace,
+  mergeStoredFocusState,
+  sessionFallbackScope,
   toFocusWorkspacePayload,
 } from "../src/focus-sync.ts";
 import {
@@ -132,4 +134,30 @@ test("two concurrent Pomodoro completions merge to completedPomodoros=2 and trig
     focusSyncFingerprint(toFocusWorkspacePayload(merged)),
     focusSyncFingerprint(remote),
   );
+});
+
+test("mergeStoredFocusState preserves stored offline history during early edits (P1-2)", () => {
+  const edited = { ...createFocusTimerState(), taskName: "Early edit" };
+  const stored = {
+    ...createFocusTimerState(),
+    completedPomodoros: 3,
+    history: [
+      {
+        id: "offline-1",
+        mode: "pomodoro" as const,
+        label: "Offline",
+        startedAt: "2026-12-01T08:00:00Z",
+        durationSeconds: 1500,
+        backgroundId: "canopy" as const,
+      },
+    ],
+  };
+  const merged = mergeStoredFocusState(edited, stored);
+  assert.equal(merged.taskName, "Early edit");
+  assert.equal(merged.completedPomodoros, 3);
+  assert.deepEqual(
+    merged.history.map((s) => s.id),
+    ["offline-1"],
+  );
+  assert.notEqual(sessionFallbackScope("token-a"), sessionFallbackScope("token-b"));
 });

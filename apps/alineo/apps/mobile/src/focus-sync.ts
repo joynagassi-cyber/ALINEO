@@ -29,6 +29,34 @@ export function focusStorageScope(mode: "sample" | "live", email?: string, name?
   return `live-${identity}`;
 }
 
+/** Opaque, deterministic local fallback scope derived from the active session token (never stores raw token). */
+export function sessionFallbackScope(token: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < token.length; i += 1) {
+    hash ^= token.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `session-${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/** Merges stored local history/counts into in-memory state when the user edited Focus before hydration finished. */
+export function mergeStoredFocusState(
+  current: FocusTimerState,
+  stored: FocusTimerState,
+): FocusTimerState {
+  const mergedHistory = deduplicateSessions([...stored.history, ...current.history]);
+  const mergedPomodoroCount = mergedHistory.filter((session) => session.mode === "pomodoro").length;
+  return {
+    ...current,
+    completedPomodoros: Math.max(
+      current.completedPomodoros,
+      stored.completedPomodoros,
+      mergedPomodoroCount,
+    ),
+    history: mergedHistory,
+  };
+}
+
 /** Extracts the server-persisted subset of FocusTimerState without ephemeral countdown fields. */
 export function toFocusWorkspacePayload(state: FocusTimerState): FocusWorkspace {
   return {

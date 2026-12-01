@@ -216,6 +216,133 @@ test("Focus PUT merges concurrent multi-device sessions monotonically without lo
   assert.equal(afterOverCap.completedPomodoros, 102);
 });
 
+test("Focus GET never overwrites PUT and two API instances merge concurrently via DB CAS (P0-1 & P0-2)", async () => {
+  const charlieToken = await issueToken("charlie");
+  const config: Config = {
+    mode: "sample",
+    port: 8788,
+    host: "127.0.0.1",
+    publicUrl: "http://localhost:8788",
+    dataDir: directory,
+    agentBackend: "sample",
+    intelligenceApiKey: "test-project-key-never-sent",
+    googleRedirectUri: "http://localhost:8788/api/google/callback",
+    allowedOrigins: [],
+  };
+  const secondServer = await createApp(db, config);
+  try {
+    // P0-1: simultaneous initial GET + PUT never overwrites taskName with defaults.
+    await Promise.all([
+      server.app.request("/api/focus", { headers: headers(charlieToken) }),
+      secondServer.app.request("/api/focus", {
+        method: "PUT",
+        headers: headers(charlieToken),
+        body: JSON.stringify({ taskName: "keep-me", focusMinutes: 45 }),
+      }),
+    ]);
+    const afterGetPut = (await (
+      await server.app.request("/api/focus", { headers: headers(charlieToken) })
+    ).json()) as FocusWorkspace;
+    assert.equal(afterGetPut.taskName, "keep-me");
+
+    // P0-2: two distinct API server instances sharing the same DB merge concurrent PUTs.
+    await Promise.all([
+      server.app.request("/api/focus", {
+        method: "PUT",
+        headers: headers(charlieToken),
+        body: JSON.stringify({
+          completedPomodoros: 1,
+          history: [
+            {
+              id: "inst-1",
+              mode: "pomodoro",
+              label: "Instance 1",
+              startedAt: "2026-12-01T12:00:00Z",
+              durationSeconds: 1500,
+              backgroundId: "canopy",
+            },
+          ],
+        }),
+      }),
+      secondServer.app.request("/api/focus", {
+        method: "PUT",
+        headers: headers(charlieToken),
+        body: JSON.stringify({
+          completedPomodoros: 1,
+          history: [
+            {
+              id: "inst-2",
+              mode: "pomodoro",
+              label: "Instance 2",
+              startedAt: "2026-12-01T12:30:00Z",
+              durationSeconds: 1500,
+              backgroundId: "tide",
+            },
+          ],
+        }),
+      }),
+    ]);
+    const merged = (await (
+      await server.app.request("/api/focus", { headers: headers(charlieToken) })
+    ).json()) as FocusWorkspace;
+    assert.deepEqual(
+      merged.history.map((s) => s.id),
+      ["inst-1", "inst-2"],
+    );
+    assert.equal(merged.completedPomodoros, 2);
+  } finally {
+    secondServer.agent.stop();
+  }
+});
+
+test("Focus merge is idempotent when replaying an evicted session beyond 500 entries (P1-1)", async () => {
+  const daveToken = await issueToken("dave");
+  const fullHistory = Array.from({ length: 500 }, (_, i) => ({
+    id: `s-${i}`,
+    mode: "pomodoro" as const,
+    label: `Session ${i}`,
+    startedAt: new Date(Date.parse("2026-12-01T01:00:00Z") + i * 60_000).toISOString(),
+    durationSeconds: 1500,
+    backgroundId: "canopy" as const,
+  }));
+  await server.app.request("/api/focus", {
+    method: "PUT",
+    headers: headers(daveToken),
+    body: JSON.stringify({ completedPomodoros: 500, history: fullHistory }),
+  });
+
+  const evictedPayload = {
+    completedPomodoros: 1,
+    history: [
+      {
+        id: "ancient-evicted",
+        mode: "pomodoro" as const,
+        label: "Old",
+        startedAt: "2025-01-01T00:00:00Z",
+        durationSeconds: 1500,
+        backgroundId: "canopy" as const,
+      },
+    ],
+  };
+  const firstReplay = (await (
+    await server.app.request("/api/focus", {
+      method: "PUT",
+      headers: headers(daveToken),
+      body: JSON.stringify(evictedPayload),
+    })
+  ).json()) as FocusWorkspace;
+  const secondReplay = (await (
+    await server.app.request("/api/focus", {
+      method: "PUT",
+      headers: headers(daveToken),
+      body: JSON.stringify(evictedPayload),
+    })
+  ).json()) as FocusWorkspace;
+
+  assert.equal(firstReplay.completedPomodoros, 500);
+  assert.equal(secondReplay.completedPomodoros, 500);
+});
+
 test("Focus rejects malformed presets, invalid timestamps, and duplicate session IDs", async () => {
   const invalidPayloads = [
     { focusMinutes: 0 },
