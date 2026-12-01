@@ -6,9 +6,10 @@ import {
   MessageCircle,
   Plus,
   Search,
+  X,
 } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Modal, Platform, Pressable, Text, TextInput, View } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import {
   isCommandPaletteShortcut,
   isEditableTarget,
@@ -163,20 +164,26 @@ export function CommandPalette() {
       .includes(query.trim().toLocaleLowerCase("fr-FR")),
   );
 
+  const anyModalOpen = openPalette || openHelp;
+
   useEffect(() => {
-    if (!openPalette && !openHelp) return;
+    if (!anyModalOpen) return;
     if (Platform.OS !== "web" || typeof document === "undefined") return;
     previousFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (openPalette) {
-      const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
-      return () => {
-        window.cancelAnimationFrame(frame);
-        window.requestAnimationFrame(() => previousFocus.current?.focus());
-      };
-    }
-    return () => window.requestAnimationFrame(() => previousFocus.current?.focus());
-  }, [openPalette, openHelp]);
+    return () => {
+      const target = previousFocus.current;
+      previousFocus.current = null;
+      window.requestAnimationFrame(() => target?.focus());
+    };
+  }, [anyModalOpen]);
+
+  useEffect(() => {
+    if (!openPalette) return;
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [openPalette]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -307,7 +314,11 @@ export function CommandPalette() {
               />
               <Text style={s.small}>Échap</Text>
             </View>
-            <View accessibilityRole="list" style={{ padding: 8 }}>
+            <ScrollView
+              accessibilityRole="list"
+              style={{ flexShrink: 1 }}
+              contentContainerStyle={{ padding: 8 }}
+            >
               {filtered.length ? (
                 filtered.map((item, index) => {
                   const Icon = item.icon;
@@ -350,7 +361,7 @@ export function CommandPalette() {
                   Aucune commande ne correspond à cette recherche.
                 </Text>
               )}
-            </View>
+            </ScrollView>
             <View
               style={[
                 s.row,
@@ -409,7 +420,7 @@ export function CommandPalette() {
                 <Text style={s.heading}>Raccourcis clavier</Text>
               </View>
               <IconButton
-                icon={HelpCircle}
+                icon={X}
                 label="Fermer l’aide clavier"
                 onPress={() => setOpenHelp(false)}
               />
