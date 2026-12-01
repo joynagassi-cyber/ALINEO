@@ -8,9 +8,11 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import {
   calendarRangeSchema,
+  createDefaultFocusWorkspace,
   createDefaultPrayerWorkspace,
   createDefaultVisionWorkspace,
   emailDraftSchema,
+  focusWorkspaceSchema,
   prayerWorkspaceSchema,
   proposalSchema,
   visionWorkspaceSchema,
@@ -368,6 +370,21 @@ export async function createApp(
     const input = visionWorkspaceSchema.parse(await c.req.json());
     const saved = { ...input, updatedAt: new Date().toISOString() };
     await db.put(owner, "vision-workspace", saved);
+    return c.json(saved);
+  });
+  app.get("/api/focus", async (c) => {
+    const owner = c.get("owner");
+    const saved = await db.get<unknown>(owner, "focus-workspace", "default");
+    if (saved) return c.json(focusWorkspaceSchema.parse(saved));
+    const initial = createDefaultFocusWorkspace();
+    await db.put(owner, "focus-workspace", initial);
+    return c.json(initial);
+  });
+  app.put("/api/focus", async (c) => {
+    const owner = c.get("owner");
+    const input = focusWorkspaceSchema.parse(await c.req.json());
+    const saved = { ...input, updatedAt: new Date().toISOString() };
+    await db.put(owner, "focus-workspace", saved);
     return c.json(saved);
   });
   app.get("/api/connectors/catalog", async (c) => {

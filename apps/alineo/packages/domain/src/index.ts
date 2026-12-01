@@ -218,6 +218,7 @@ export interface ExecutionBackend {
 }
 
 export type { ComputerCommand, ComputerDirectory, ComputerSnapshot } from "./computer.ts";
+export * from "./focus.ts";
 export * from "./knowledge.ts";
 export * from "./model-providers.ts";
 export * from "./prayer.ts";
