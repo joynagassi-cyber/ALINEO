@@ -76,6 +76,7 @@ const composioCatalogQuerySchema = z.object({
           return code < 0x20 || code === 0x7f;
         }),
     )
+    .transform((value) => (value.trim() ? value : undefined))
     .optional(),
   limit: z
     .string()

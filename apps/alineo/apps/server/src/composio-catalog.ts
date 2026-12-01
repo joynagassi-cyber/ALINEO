@@ -93,6 +93,7 @@ function normalizeCategories(value: unknown): ComposioCatalogCategory[] | null {
     if (!isRecord(item)) return [];
     const id = boundedString(item.id, 100) ?? boundedString(item.slug, 100);
     const name = boundedString(item.name, 100);
+    if (!id && !name) return [];
     return [{ id, name }];
   });
 }
@@ -240,7 +241,7 @@ export class ComposioCatalogService {
 
     const cacheKey = createHash("sha256")
       .update(apiKey)
-      .update("\\0")
+      .update("\0")
       .update(JSON.stringify(query))
       .digest("hex");
     const now = this.options.now?.() ?? Date.now();
