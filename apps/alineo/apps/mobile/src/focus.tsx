@@ -466,6 +466,9 @@ export function FocusScreen() {
     notice,
     setNotice,
     storageWarning,
+    hasLegacyData,
+    importLegacyData,
+    dismissLegacyData,
     widgetDetached,
     popupWidgetOpen,
     toggleTimer,
@@ -859,6 +862,30 @@ export function FocusScreen() {
             )}
             {!!storageWarning && (
               <Text style={[s.small, { color: colors.danger }]}>{storageWarning}</Text>
+            )}
+            {hasLegacyData && (
+              <View
+                style={{
+                  borderRadius: 14,
+                  padding: 12,
+                  gap: 8,
+                  backgroundColor: colors.card,
+                  borderWidth: 1,
+                  borderColor: colors.line,
+                }}
+              >
+                <Text style={[s.small, { color: colors.text }]}>
+                  Un historique Focus local antérieur a été détecté sur cet appareil.
+                </Text>
+                <View style={[s.row, { gap: 8 }]}>
+                  <Button small primary onPress={() => void importLegacyData()}>
+                    Importer dans cet espace
+                  </Button>
+                  <Button small onPress={() => void dismissLegacyData()}>
+                    Ignorer
+                  </Button>
+                </View>
+              </View>
             )}
           </View>
         </View>

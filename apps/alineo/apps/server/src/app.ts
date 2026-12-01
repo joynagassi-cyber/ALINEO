@@ -1,5 +1,5 @@
 import "./config.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { MessageSchema } from "@ag-ui/core/schemas";
 import { CopilotKitIntelligence } from "@copilotkit/runtime/v2";
 import { Hono } from "hono";
@@ -8,9 +8,13 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import {
   calendarRangeSchema,
+  createDefaultFocusWorkspace,
   createDefaultPrayerWorkspace,
   createDefaultVisionWorkspace,
   emailDraftSchema,
+  focusWorkspacePutSchema,
+  focusWorkspaceSchema,
+  mergeFocusWorkspaces,
   prayerWorkspaceSchema,
   proposalSchema,
   visionWorkspaceSchema,
@@ -369,6 +373,34 @@ export async function createApp(
     const saved = { ...input, updatedAt: new Date().toISOString() };
     await db.put(owner, "vision-workspace", saved);
     return c.json(saved);
+  });
+  const focusOwnerKey = (owner: string) =>
+    createHash("sha256").update(owner).digest("hex").slice(0, 16);
+
+  app.get("/api/focus", async (c) => {
+    const owner = c.get("owner");
+    const ownerKey = focusOwnerKey(owner);
+    const saved = await db.get<unknown>(owner, "focus-workspace", "default");
+    if (saved) return c.json({ ...focusWorkspaceSchema.parse(saved), ownerKey });
+    return c.json({ ...createDefaultFocusWorkspace(), ownerKey });
+  });
+  app.put("/api/focus", async (c) => {
+    const owner = c.get("owner");
+    const ownerKey = focusOwnerKey(owner);
+    const input = focusWorkspacePutSchema.parse(await c.req.json());
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      const existingRaw = await db.get<unknown>(owner, "focus-workspace", "default");
+      const existing = existingRaw ? focusWorkspaceSchema.parse(existingRaw) : null;
+      const merged = { ...mergeFocusWorkspaces(existing, input), ownerKey };
+      const written = await db.putVersioned(
+        owner,
+        "focus-workspace",
+        merged,
+        existing ? existing.version : null,
+      );
+      if (written) return c.json(merged);
+    }
+    throw new AppError("Conflit de synchronisation Focus. Réessayez.", 409);
   });
   app.get("/api/connectors/catalog", async (c) => {
     const parsed = composioCatalogQuerySchema.safeParse({
