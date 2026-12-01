@@ -11,7 +11,9 @@ import {
   useState,
 } from "react";
 import { AppState, Platform } from "react-native";
+import type { FocusWorkspace } from "../../../packages/domain/src/focus";
 import { loadFocusTimerState, saveFocusTimerState } from "./focus-storage";
+import { mergeRemoteFocusWorkspace, toFocusWorkspacePayload } from "./focus-sync";
 import {
   advanceExpiredPomodoro,
   createFocusTimerState,
@@ -21,6 +23,7 @@ import {
   startFocusTimer,
 } from "./focus-timer";
 import { openFocusWidgetWindow, renderFocusWidgetWindow } from "./focus-widget-window";
+import { useWorkspace } from "./workspace";
 
 interface FocusTimerContextValue {
   focus: FocusTimerState;
@@ -40,14 +43,17 @@ interface FocusTimerContextValue {
 const FocusTimerContext = createContext<FocusTimerContextValue | null>(null);
 
 export function FocusTimerProvider({ children }: { children: ReactNode }) {
+  const { api } = useWorkspace();
   const [focus, setFocus] = useState<FocusTimerState>(createFocusTimerState);
   const [now, setNow] = useState(() => Date.now());
   const [hydrated, setHydrated] = useState(false);
+  const [remoteHydrated, setRemoteHydrated] = useState(false);
   const [notice, setNotice] = useState("");
   const [storageWarning, setStorageWarning] = useState("");
   const [widgetDetached, setWidgetDetached] = useState(false);
   const [popupWidgetOpen, setPopupWidgetOpen] = useState(false);
   const popupRef = useRef<Window | null>(null);
+  const lastSyncedPayloadRef = useRef<string>("");
 
   useEffect(() => {
     let active = true;
@@ -74,12 +80,54 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
+    let active = true;
+    void api
+      .request<FocusWorkspace>("/api/focus")
+      .then((remote) => {
+        if (!active) return;
+        setFocus((current) => {
+          const merged = mergeRemoteFocusWorkspace(current, remote);
+          lastSyncedPayloadRef.current = JSON.stringify(toFocusWorkspacePayload(merged));
+          return merged;
+        });
+      })
+      .catch(() => {
+        // Offline or unauthenticated: keep local Focus state functional without failing.
+      })
+      .finally(() => {
+        if (active) setRemoteHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
     void saveFocusTimerState(focus).catch(() =>
       setStorageWarning(
         "La session fonctionne, mais n’a pas pu être enregistrée sur cet appareil.",
       ),
     );
   }, [focus, hydrated]);
+
+  const syncedPayload = useMemo(() => JSON.stringify(toFocusWorkspacePayload(focus)), [focus]);
+  useEffect(() => {
+    if (!hydrated || !remoteHydrated) return;
+    if (syncedPayload === lastSyncedPayloadRef.current) return;
+    const timer = setTimeout(() => {
+      const payload = JSON.parse(syncedPayload) as FocusWorkspace;
+      void api
+        .request<FocusWorkspace>("/api/focus", payload, "PUT")
+        .then(() => {
+          lastSyncedPayloadRef.current = syncedPayload;
+        })
+        .catch(() => {
+          // Keep local state; next change will retry syncing to /api/focus.
+        });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [api, hydrated, remoteHydrated, syncedPayload]);
 
   useEffect(() => {
     if (!hydrated || !focus.isRunning) return;
