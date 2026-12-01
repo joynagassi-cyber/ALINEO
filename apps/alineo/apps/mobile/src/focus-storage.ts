@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { type FocusTimerState, normalizeFocusTimerState } from "./focus-timer";
 
 const STORAGE_KEY_PREFIX = "alineo.focus-timer.v1";
+const LEGACY_FILE_NAME = "alineo-focus-timer.json";
 let pendingWrite: Promise<void> = Promise.resolve();
 
 function sanitizeScope(scope: string): string {
@@ -58,4 +59,65 @@ export function saveFocusTimerState(state: FocusTimerState, scope = "default"): 
       }
     });
   return pendingWrite;
+}
+
+/** Checks whether pre-scoping legacy Focus data exists on this device without attributing it to any account. */
+export async function hasLegacyFocusTimerState(): Promise<boolean> {
+  try {
+    if (Platform.OS === "web") {
+      return (
+        typeof window !== "undefined" && Boolean(window.localStorage.getItem(STORAGE_KEY_PREFIX))
+      );
+    }
+    if (FileSystem.documentDirectory) {
+      const info = await FileSystem.getInfoAsync(
+        `${FileSystem.documentDirectory}${LEGACY_FILE_NAME}`,
+      );
+      return info.exists;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** Explicitly imports legacy Focus data into the chosen account scope and removes the legacy key. */
+export async function importLegacyFocusTimerState(
+  scope: string,
+): Promise<FocusTimerState | undefined> {
+  try {
+    let raw: string | null = null;
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined") raw = window.localStorage.getItem(STORAGE_KEY_PREFIX);
+    } else if (FileSystem.documentDirectory) {
+      const legacyPath = `${FileSystem.documentDirectory}${LEGACY_FILE_NAME}`;
+      if (await FileSystem.getInfoAsync(legacyPath).then((info) => info.exists)) {
+        raw = await FileSystem.readAsStringAsync(legacyPath);
+      }
+    }
+    if (!raw) return undefined;
+    const restored = normalizeFocusTimerState(JSON.parse(raw) as unknown);
+    await saveFocusTimerState(restored, scope);
+    await discardLegacyFocusTimerState();
+    return restored;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Discards unowned legacy Focus data without attributing it to any account. */
+export async function discardLegacyFocusTimerState(): Promise<void> {
+  try {
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined") window.localStorage.removeItem(STORAGE_KEY_PREFIX);
+      return;
+    }
+    if (FileSystem.documentDirectory) {
+      await FileSystem.deleteAsync(`${FileSystem.documentDirectory}${LEGACY_FILE_NAME}`, {
+        idempotent: true,
+      });
+    }
+  } catch {
+    // Ignore storage cleanup errors.
+  }
 }

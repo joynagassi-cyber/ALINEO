@@ -74,6 +74,7 @@ export function FocusTimerProvider({
   const lastSyncedFingerprintRef = useRef<string>("");
   const localDirtyRef = useRef(false);
   const syncPendingRef = useRef(false);
+  const retryAttemptsRef = useRef(0);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const setFocus = useCallback<Dispatch<SetStateAction<FocusTimerState>>>((updater) => {
@@ -111,10 +112,12 @@ export function FocusTimerProvider({
 
   useEffect(() => {
     let active = true;
+    let backoffTimer: ReturnType<typeof setTimeout> | undefined;
     void api
       .request<FocusWorkspace>("/api/focus")
       .then((remote) => {
         if (!active) return;
+        retryAttemptsRef.current = 0;
         const resolvedScope =
           workspace.mode === "sample"
             ? "sample"
@@ -131,10 +134,17 @@ export function FocusTimerProvider({
         setRemoteLoaded(true);
       })
       .catch(() => {
+        if (!active) return;
         syncPendingRef.current = true;
+        retryAttemptsRef.current = Math.min(retryAttemptsRef.current + 1, 5);
+        const delayMs = Math.min(30_000, 2_000 * 2 ** (retryAttemptsRef.current - 1));
+        backoffTimer = setTimeout(() => {
+          if (active) setSyncRetryTick((tick) => tick + 1);
+        }, delayMs);
       });
     return () => {
       active = false;
+      if (backoffTimer) clearTimeout(backoffTimer);
     };
   }, [api, workspace.mode, syncRetryTick, ownerScope]);
 
@@ -162,6 +172,9 @@ export function FocusTimerProvider({
             const saved = await api.request<FocusWorkspace>("/api/focus", syncedPayload, "PUT");
             lastSyncedFingerprintRef.current = focusSyncFingerprint(saved);
             syncPendingRef.current = false;
+            setFocusState((current) =>
+              mergeRemoteFocusWorkspace(current, saved, { hasLocalEdits: true }),
+            );
           } catch {
             syncPendingRef.current = true;
           }

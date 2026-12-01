@@ -12,6 +12,7 @@ import {
   createDefaultPrayerWorkspace,
   createDefaultVisionWorkspace,
   emailDraftSchema,
+  focusWorkspacePutSchema,
   focusWorkspaceSchema,
   mergeFocusWorkspaces,
   prayerWorkspaceSchema,
@@ -386,7 +387,7 @@ export async function createApp(
   app.put("/api/focus", async (c) => {
     const owner = c.get("owner");
     const ownerKey = focusOwnerKey(owner);
-    const input = focusWorkspaceSchema.parse(await c.req.json());
+    const input = focusWorkspacePutSchema.parse(await c.req.json());
     for (let attempt = 0; attempt < 16; attempt += 1) {
       const existingRaw = await db.get<unknown>(owner, "focus-workspace", "default");
       const existing = existingRaw ? focusWorkspaceSchema.parse(existingRaw) : null;
