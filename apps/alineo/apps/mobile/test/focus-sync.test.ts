@@ -1,10 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createDefaultFocusWorkspace } from "../../../packages/domain/src/focus.ts";
-import { mergeRemoteFocusWorkspace, toFocusWorkspacePayload } from "../src/focus-sync.ts";
-import { createFocusTimerState, startFocusTimer } from "../src/focus-timer.ts";
+import {
+  focusStorageScope,
+  focusSyncFingerprint,
+  mergeRemoteFocusWorkspace,
+  toFocusWorkspacePayload,
+} from "../src/focus-sync.ts";
+import {
+  createFocusTimerState,
+  normalizeFocusTimerState,
+  pauseFocusTimer,
+  startFocusTimer,
+} from "../src/focus-timer.ts";
 
-test("toFocusWorkspacePayload deduplicates sessions and bounds labels", () => {
+test("focusStorageScope isolates accounts on shared devices", () => {
+  const alice = focusStorageScope("live", "Alice@Example.com");
+  const bob = focusStorageScope("live", "bob@example.com");
+  const sample = focusStorageScope("sample", "Alice@Example.com");
+  assert.notEqual(alice, bob);
+  assert.notEqual(alice, sample);
+  assert.equal(alice, focusStorageScope("live", "alice@example.com"));
+});
+
+test("toFocusWorkspacePayload deduplicates sessions in chronological order and bounds labels", () => {
   const state = createFocusTimerState();
   state.taskName = "  Deep work  ";
   state.history = [
@@ -31,65 +50,86 @@ test("toFocusWorkspacePayload deduplicates sessions and bounds labels", () => {
   assert.equal(payload.history[0]?.label, "First");
 });
 
-test("mergeRemoteFocusWorkspace preserves an active timer while merging offline and remote history", () => {
-  const now = Date.parse("2026-12-01T10:00:00Z");
-  const running = startFocusTimer(createFocusTimerState(), now);
-  running.history = [
-    {
-      id: "local-1",
-      mode: "pomodoro",
-      label: "Local offline",
-      startedAt: "2026-12-01T09:00:00Z",
+test("merging 50 sessions and normalizing preserves the newest session (P0-3)", () => {
+  const local = createFocusTimerState();
+  const remote = {
+    ...createDefaultFocusWorkspace(),
+    history: Array.from({ length: 50 }, (_, index) => ({
+      id: `s${index}`,
+      mode: "pomodoro" as const,
+      label: `Session ${index}`,
+      startedAt: new Date(Date.parse("2026-12-01T00:00:00Z") + index * 60_000).toISOString(),
       durationSeconds: 1500,
-      backgroundId: "canopy",
-    },
-  ];
+      backgroundId: "canopy" as const,
+    })),
+  };
+
+  const merged = mergeRemoteFocusWorkspace(local, remote);
+  const normalized = normalizeFocusTimerState(merged);
+  assert.equal(normalized.history.length, 40);
+  assert.equal(normalized.history.at(-1)?.id, "s49");
+  assert.equal(normalized.history[0]?.id, "s10");
+});
+
+test("mergeRemoteFocusWorkspace preserves active/paused timers and in-flight local edits (P1-3)", () => {
+  const start = Date.parse("2026-12-01T10:00:00Z");
+  const paused = pauseFocusTimer(startFocusTimer(createFocusTimerState(), start), start + 60_000);
   const remote = {
     ...createDefaultFocusWorkspace(),
     focusMinutes: 45,
-    completedPomodoros: 3,
     backgroundId: "dusk" as const,
+    updatedAt: "2026-12-01T09:30:00Z",
+  };
+
+  const mergedPaused = mergeRemoteFocusWorkspace(paused, remote);
+  assert.equal(mergedPaused.focusMinutes, 25);
+  assert.equal(mergedPaused.remainingMs, paused.remainingMs);
+
+  const edited = { ...createFocusTimerState(), focusMinutes: 50, remainingMs: 50 * 60_000 };
+  const mergedEdited = mergeRemoteFocusWorkspace(edited, remote, { hasLocalEdits: true });
+  assert.equal(mergedEdited.focusMinutes, 50);
+});
+
+test("two concurrent Pomodoro completions merge to completedPomodoros=2 and trigger sync (P1-1 & P1-4)", () => {
+  const local = {
+    ...createFocusTimerState(),
+    completedPomodoros: 1,
+    history: [
+      {
+        id: "device-a-1",
+        mode: "pomodoro" as const,
+        label: "Device A",
+        startedAt: "2026-12-01T09:00:00Z",
+        durationSeconds: 1500,
+        backgroundId: "canopy" as const,
+      },
+    ],
+  };
+  const remote = {
+    ...createDefaultFocusWorkspace(),
+    completedPomodoros: 1,
     updatedAt: "2026-12-01T09:30:00Z",
     history: [
       {
-        id: "remote-1",
-        mode: "stopwatch" as const,
-        label: "Remote session",
+        id: "device-b-1",
+        mode: "pomodoro" as const,
+        label: "Device B",
         startedAt: "2026-12-01T09:30:00Z",
-        durationSeconds: 900,
-        backgroundId: "dusk" as const,
+        durationSeconds: 1500,
+        backgroundId: "tide" as const,
       },
     ],
   };
 
-  const merged = mergeRemoteFocusWorkspace(running, remote);
-  assert.equal(merged.isRunning, true);
-  assert.equal(merged.deadlineAt, running.deadlineAt);
-  assert.equal(merged.focusMinutes, 25);
-  assert.equal(merged.completedPomodoros, 3);
+  const merged = mergeRemoteFocusWorkspace(local, remote);
+  assert.equal(merged.completedPomodoros, 2);
   assert.deepEqual(
     merged.history.map((s) => s.id),
-    ["remote-1", "local-1"],
+    ["device-a-1", "device-b-1"],
   );
-});
-
-test("mergeRemoteFocusWorkspace adopts remote presets on a fresh idle device", () => {
-  const fresh = createFocusTimerState();
-  const remote = {
-    ...createDefaultFocusWorkspace(),
-    focusMinutes: 50,
-    shortBreakMinutes: 10,
-    backgroundId: "tide" as const,
-    taskName: "Sprint",
-    completedPomodoros: 4,
-    updatedAt: "2026-12-01T09:00:00Z",
-  };
-
-  const merged = mergeRemoteFocusWorkspace(fresh, remote);
-  assert.equal(merged.focusMinutes, 50);
-  assert.equal(merged.shortBreakMinutes, 10);
-  assert.equal(merged.remainingMs, 50 * 60_000);
-  assert.equal(merged.backgroundId, "tide");
-  assert.equal(merged.taskName, "Sprint");
-  assert.equal(merged.completedPomodoros, 4);
+  // Merged state differs from remote so client knows it must PUT device-a-1 to server.
+  assert.notEqual(
+    focusSyncFingerprint(toFocusWorkspacePayload(merged)),
+    focusSyncFingerprint(remote),
+  );
 });

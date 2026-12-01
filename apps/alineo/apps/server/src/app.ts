@@ -13,6 +13,7 @@ import {
   createDefaultVisionWorkspace,
   emailDraftSchema,
   focusWorkspaceSchema,
+  mergeFocusWorkspaces,
   prayerWorkspaceSchema,
   proposalSchema,
   visionWorkspaceSchema,
@@ -383,7 +384,9 @@ export async function createApp(
   app.put("/api/focus", async (c) => {
     const owner = c.get("owner");
     const input = focusWorkspaceSchema.parse(await c.req.json());
-    const saved = { ...input, updatedAt: new Date().toISOString() };
+    const existingRaw = await db.get<unknown>(owner, "focus-workspace", "default");
+    const existing = existingRaw ? focusWorkspaceSchema.parse(existingRaw) : null;
+    const saved = mergeFocusWorkspaces(existing, input);
     await db.put(owner, "focus-workspace", saved);
     return c.json(saved);
   });

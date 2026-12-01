@@ -109,6 +109,59 @@ test("Focus starts with defaults, requires authentication, and is isolated by ac
   assert.deepEqual(bob.history, []);
 });
 
+test("Focus PUT merges concurrent multi-device sessions monotonically without losing data (P0-2)", async () => {
+  const deviceA = {
+    focusMinutes: 25,
+    completedPomodoros: 1,
+    history: [
+      {
+        id: "concurrent-a",
+        mode: "pomodoro",
+        label: "Device A",
+        startedAt: "2026-12-01T10:00:00Z",
+        durationSeconds: 1500,
+        backgroundId: "canopy",
+      },
+    ],
+  };
+  const deviceB = {
+    focusMinutes: 45,
+    completedPomodoros: 1,
+    history: [
+      {
+        id: "concurrent-b",
+        mode: "pomodoro",
+        label: "Device B",
+        startedAt: "2026-12-01T10:30:00Z",
+        durationSeconds: 2700,
+        backgroundId: "dusk",
+      },
+    ],
+  };
+
+  const resA = (await (
+    await server.app.request("/api/focus", {
+      method: "PUT",
+      headers: headers(bobToken),
+      body: JSON.stringify(deviceA),
+    })
+  ).json()) as FocusWorkspace;
+  const resB = (await (
+    await server.app.request("/api/focus", {
+      method: "PUT",
+      headers: headers(bobToken),
+      body: JSON.stringify(deviceB),
+    })
+  ).json()) as FocusWorkspace;
+
+  assert.ok(resB.version > resA.version);
+  assert.deepEqual(
+    resB.history.map((s) => s.id),
+    ["concurrent-a", "concurrent-b"],
+  );
+  assert.equal(resB.completedPomodoros, 2);
+});
+
 test("Focus rejects malformed presets, invalid timestamps, and duplicate session IDs", async () => {
   const invalidPayloads = [
     { focusMinutes: 0 },

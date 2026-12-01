@@ -445,7 +445,7 @@ function WorkspaceApp({ token }: { token: string }) {
       <AgentWorkspaceProvider>
         <ComputerDraftProvider key={token}>
           <ThreadsProvider>
-            <FocusTimerProvider>
+            <FocusTimerProvider key={token}>
               <ContextPanelProvider>
                 <WorkspaceShell
                   detail={detail}

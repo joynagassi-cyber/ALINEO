@@ -1,8 +1,10 @@
-import type { FocusWorkspace } from "../../../packages/domain/src/focus";
+import { type FocusWorkspace, MAX_FOCUS_HISTORY } from "../../../packages/domain/src/focus";
 import type { FocusSession, FocusTimerState } from "./focus-timer";
 
-const MAX_SYNCED_SESSIONS = 500;
-
+/**
+ * Deduplicates sessions by id and orders chronologically (oldest -> newest)
+ * to match `focus-timer.ts` (`slice(-40)` keeps the most recent sessions).
+ */
 function deduplicateSessions(sessions: readonly FocusSession[]): FocusSession[] {
   const byId = new Map<string, FocusSession>();
   for (const session of sessions) {
@@ -16,14 +18,22 @@ function deduplicateSessions(sessions: readonly FocusSession[]): FocusSession[] 
     });
   }
   return [...byId.values()]
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-    .slice(0, MAX_SYNCED_SESSIONS);
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
+    .slice(-MAX_FOCUS_HISTORY);
+}
+
+/** Stable per-account storage scope so switching accounts never leaks Focus history on shared devices. */
+export function focusStorageScope(mode: "sample" | "live", email?: string, name?: string): string {
+  if (mode === "sample") return "sample";
+  const identity = email?.trim().toLowerCase() || name?.trim().toLowerCase() || "live";
+  return `live-${identity}`;
 }
 
 /** Extracts the server-persisted subset of FocusTimerState without ephemeral countdown fields. */
 export function toFocusWorkspacePayload(state: FocusTimerState): FocusWorkspace {
   return {
     id: "default",
+    version: 0,
     mode: state.mode,
     focusMinutes: state.focusMinutes,
     shortBreakMinutes: state.shortBreakMinutes,
@@ -35,18 +45,50 @@ export function toFocusWorkspacePayload(state: FocusTimerState): FocusWorkspace 
   };
 }
 
+/** Canonical JSON key for comparing persisted Focus payloads (ignoring server-managed version/updatedAt). */
+export function focusSyncFingerprint(payload: FocusWorkspace): string {
+  return JSON.stringify({
+    mode: payload.mode,
+    focusMinutes: payload.focusMinutes,
+    shortBreakMinutes: payload.shortBreakMinutes,
+    longBreakMinutes: payload.longBreakMinutes,
+    completedPomodoros: payload.completedPomodoros,
+    backgroundId: payload.backgroundId,
+    taskName: payload.taskName,
+    history: payload.history,
+  });
+}
+
+function hasActiveOrPausedProgress(state: FocusTimerState): boolean {
+  if (state.isRunning) return true;
+  if (state.stopwatchElapsedMs > 0 || state.laps.length > 0) return true;
+  const fullPhaseMs =
+    state.phase === "focus"
+      ? state.focusMinutes * 60_000
+      : state.phase === "short-break"
+        ? state.shortBreakMinutes * 60_000
+        : state.longBreakMinutes * 60_000;
+  return state.remainingMs !== fullPhaseMs;
+}
+
 /**
- * Merges a remote FocusWorkspace into local state without interrupting an active timer
- * or dropping offline-recorded local sessions.
+ * Merges a remote FocusWorkspace into local state without interrupting an active/paused timer,
+ * clobbering in-flight local edits, or dropping offline-recorded sessions.
  */
 export function mergeRemoteFocusWorkspace(
   local: FocusTimerState,
   remote: FocusWorkspace,
+  options: { hasLocalEdits?: boolean } = {},
 ): FocusTimerState {
   const mergedHistory = deduplicateSessions([...local.history, ...remote.history]);
-  const completedPomodoros = Math.max(local.completedPomodoros, remote.completedPomodoros);
+  const mergedPomodoroCount = mergedHistory.filter((session) => session.mode === "pomodoro").length;
+  const completedPomodoros = Math.max(
+    local.completedPomodoros,
+    remote.completedPomodoros,
+    mergedPomodoroCount,
+  );
 
-  if (local.isRunning) {
+  if (options.hasLocalEdits || hasActiveOrPausedProgress(local)) {
     return {
       ...local,
       completedPomodoros,
