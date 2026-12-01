@@ -16,6 +16,7 @@ export const focusSessionSchema = z.object({
 export const focusWorkspaceSchema = z
   .object({
     id: z.literal("default").default("default"),
+    ownerKey: z.string().trim().min(1).max(64).optional(),
     version: z.number().int().min(0).default(0),
     mode: focusModeSchema.default("pomodoro"),
     focusMinutes: z.number().int().min(1).max(240).default(25),
@@ -76,8 +77,12 @@ export function mergeFocusWorkspaces(
   for (const session of existing?.history ?? []) {
     byId.set(session.id, session);
   }
+  let addedPomodoros = 0;
   for (const session of incoming.history) {
-    if (!byId.has(session.id)) byId.set(session.id, session);
+    if (!byId.has(session.id)) {
+      byId.set(session.id, session);
+      if (session.mode === "pomodoro") addedPomodoros += 1;
+    }
   }
   const mergedHistory = [...byId.values()]
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id))
@@ -85,7 +90,7 @@ export function mergeFocusWorkspaces(
 
   const mergedPomodoroCount = mergedHistory.filter((session) => session.mode === "pomodoro").length;
   const completedPomodoros = Math.max(
-    existing?.completedPomodoros ?? 0,
+    (existing?.completedPomodoros ?? 0) + addedPomodoros,
     incoming.completedPomodoros,
     mergedPomodoroCount,
   );

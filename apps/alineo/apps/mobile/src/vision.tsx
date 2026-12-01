@@ -20,12 +20,8 @@ import type {
   VisionWorkspace,
 } from "../../../packages/domain/src";
 import { useContextPanel } from "./context-panel";
-import { loadFocusTimerState, saveFocusTimerState } from "./focus-storage";
-import {
-  createFocusTimerState,
-  normalizeFocusTimerState,
-  prepareFocusSession,
-} from "./focus-timer";
+import { useFocusTimer } from "./focus-session";
+import { prepareFocusSession } from "./focus-timer";
 import { useLayout } from "./layout";
 import {
   Button,
@@ -353,6 +349,7 @@ function RoutineCard({
 
 export function VisionScreen() {
   const { api, navigate, notify } = useWorkspace();
+  const { focus, setFocus } = useFocusTimer();
   const layout = useLayout();
   const compact = layout.isPhone;
   const desktop = layout.hasContextPanel;
@@ -555,34 +552,25 @@ export function VisionScreen() {
 
   async function startRoutine(routine: VisionRoutine) {
     setTimerError("");
-    try {
-      const current = normalizeFocusTimerState(
-        (await loadFocusTimerState()) ?? createFocusTimerState(),
-      );
-      if (current.isRunning) {
-        setTimerError(
-          "Un minuteur Focus est déjà en cours. Terminez-le ou mettez-le en pause avant de lancer une autre pratique.",
-        );
-        return;
-      }
-      const ready = prepareFocusSession(
-        current,
-        routine.durationMinutes,
-        breakFor(routine.durationMinutes),
-        routine.title,
-      );
-      if (ready === current) {
-        setTimerError("Ce bloc ne peut pas être préparé avec la durée choisie.");
-        return;
-      }
-      await saveFocusTimerState(ready);
-      notify(`${routine.title} · minuteur prêt pour ${formatDuration(routine.durationMinutes)}.`);
-      navigate("focus");
-    } catch (error) {
+    if (focus.isRunning) {
       setTimerError(
-        error instanceof Error ? error.message : "Impossible de préparer le minuteur Focus.",
+        "Un minuteur Focus est déjà en cours. Terminez-le ou mettez-le en pause avant de lancer une autre pratique.",
       );
+      return;
     }
+    const ready = prepareFocusSession(
+      focus,
+      routine.durationMinutes,
+      breakFor(routine.durationMinutes),
+      routine.title,
+    );
+    if (ready === focus) {
+      setTimerError("Ce bloc ne peut pas être préparé avec la durée choisie.");
+      return;
+    }
+    setFocus(ready);
+    notify(`${routine.title} · minuteur prêt pour ${formatDuration(routine.durationMinutes)}.`);
+    navigate("focus");
   }
 
   async function enableReminders() {

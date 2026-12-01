@@ -139,27 +139,81 @@ test("Focus PUT merges concurrent multi-device sessions monotonically without lo
     ],
   };
 
-  const resA = (await (
-    await server.app.request("/api/focus", {
+  const [rawA, rawB] = await Promise.all([
+    server.app.request("/api/focus", {
       method: "PUT",
       headers: headers(bobToken),
       body: JSON.stringify(deviceA),
-    })
-  ).json()) as FocusWorkspace;
-  const resB = (await (
-    await server.app.request("/api/focus", {
+    }),
+    server.app.request("/api/focus", {
       method: "PUT",
       headers: headers(bobToken),
       body: JSON.stringify(deviceB),
-    })
+    }),
+  ]);
+  const [resA, resB] = (await Promise.all([rawA.json(), rawB.json()])) as [
+    FocusWorkspace,
+    FocusWorkspace,
+  ];
+
+  const finalState = (await (
+    await server.app.request("/api/focus", { headers: headers(bobToken) })
   ).json()) as FocusWorkspace;
 
-  assert.ok(resB.version > resA.version);
+  assert.ok(Math.max(resA.version, resB.version) >= 2);
   assert.deepEqual(
-    resB.history.map((s) => s.id),
+    finalState.history.map((s) => s.id),
     ["concurrent-a", "concurrent-b"],
   );
-  assert.equal(resB.completedPomodoros, 2);
+  assert.equal(finalState.completedPomodoros, 2);
+  assert.ok(finalState.ownerKey);
+
+  // Verify P1-2: 100 + two independent completions merges to 102 even when count > history length.
+  await server.app.request("/api/focus", {
+    method: "PUT",
+    headers: headers(bobToken),
+    body: JSON.stringify({ completedPomodoros: 100, history: [] }),
+  });
+  await Promise.all([
+    server.app.request("/api/focus", {
+      method: "PUT",
+      headers: headers(bobToken),
+      body: JSON.stringify({
+        completedPomodoros: 101,
+        history: [
+          {
+            id: "over-cap-a",
+            mode: "pomodoro",
+            label: "A",
+            startedAt: "2026-12-01T11:00:00Z",
+            durationSeconds: 1500,
+            backgroundId: "canopy",
+          },
+        ],
+      }),
+    }),
+    server.app.request("/api/focus", {
+      method: "PUT",
+      headers: headers(bobToken),
+      body: JSON.stringify({
+        completedPomodoros: 101,
+        history: [
+          {
+            id: "over-cap-b",
+            mode: "pomodoro",
+            label: "B",
+            startedAt: "2026-12-01T11:30:00Z",
+            durationSeconds: 1500,
+            backgroundId: "tide",
+          },
+        ],
+      }),
+    }),
+  ]);
+  const afterOverCap = (await (
+    await server.app.request("/api/focus", { headers: headers(bobToken) })
+  ).json()) as FocusWorkspace;
+  assert.equal(afterOverCap.completedPomodoros, 102);
 });
 
 test("Focus rejects malformed presets, invalid timestamps, and duplicate session IDs", async () => {

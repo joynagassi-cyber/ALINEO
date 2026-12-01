@@ -1,5 +1,5 @@
 import "./config.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { MessageSchema } from "@ag-ui/core/schemas";
 import { CopilotKitIntelligence } from "@copilotkit/runtime/v2";
 import { Hono } from "hono";
@@ -373,21 +373,46 @@ export async function createApp(
     await db.put(owner, "vision-workspace", saved);
     return c.json(saved);
   });
+  const focusLocks = new Map<string, Promise<void>>();
+  const withFocusLock = async <T>(owner: string, fn: () => Promise<T>): Promise<T> => {
+    const previous = focusLocks.get(owner) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => current);
+    focusLocks.set(owner, tail);
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (focusLocks.get(owner) === tail) focusLocks.delete(owner);
+    }
+  };
+  const focusOwnerKey = (owner: string) =>
+    createHash("sha256").update(owner).digest("hex").slice(0, 16);
+
   app.get("/api/focus", async (c) => {
     const owner = c.get("owner");
+    const ownerKey = focusOwnerKey(owner);
     const saved = await db.get<unknown>(owner, "focus-workspace", "default");
-    if (saved) return c.json(focusWorkspaceSchema.parse(saved));
-    const initial = createDefaultFocusWorkspace();
+    if (saved) return c.json({ ...focusWorkspaceSchema.parse(saved), ownerKey });
+    const initial = { ...createDefaultFocusWorkspace(), ownerKey };
     await db.put(owner, "focus-workspace", initial);
     return c.json(initial);
   });
   app.put("/api/focus", async (c) => {
     const owner = c.get("owner");
+    const ownerKey = focusOwnerKey(owner);
     const input = focusWorkspaceSchema.parse(await c.req.json());
-    const existingRaw = await db.get<unknown>(owner, "focus-workspace", "default");
-    const existing = existingRaw ? focusWorkspaceSchema.parse(existingRaw) : null;
-    const saved = mergeFocusWorkspaces(existing, input);
-    await db.put(owner, "focus-workspace", saved);
+    const saved = await withFocusLock(owner, async () => {
+      const existingRaw = await db.get<unknown>(owner, "focus-workspace", "default");
+      const existing = existingRaw ? focusWorkspaceSchema.parse(existingRaw) : null;
+      const merged = { ...mergeFocusWorkspaces(existing, input), ownerKey };
+      await db.put(owner, "focus-workspace", merged);
+      return merged;
+    });
     return c.json(saved);
   });
   app.get("/api/connectors/catalog", async (c) => {
